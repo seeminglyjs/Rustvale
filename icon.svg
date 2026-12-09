@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="20" fill="#2a2420"/>
+  <!-- rusted ground -->
+  <rect x="16" y="92" width="96" height="10" rx="3" fill="#7a4a2c"/>
+  <!-- logs -->
+  <rect x="34" y="84" width="60" height="9" rx="4" fill="#5b3a24" transform="rotate(-12 64 88)"/>
+  <rect x="34" y="84" width="60" height="9" rx="4" fill="#6b442a" transform="rotate(12 64 88)"/>
+  <!-- ember flame -->
+  <path d="M64 24 C78 44 86 56 82 70 C79 81 71 86 64 86 C57 86 49 81 46 70 C42 56 52 46 58 36 C60 46 64 50 68 52 C70 42 68 32 64 24 Z" fill="#e0662b"/>
+  <path d="M64 50 C71 60 74 66 72 73 C70 79 67 82 64 82 C61 82 58 79 56 73 C54 66 58 60 64 50 Z" fill="#f2b33d"/>
+</svg>
