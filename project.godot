@@ -14,6 +14,7 @@ config/name="Rustvale"
 config/description="아포칼립스 세상에서 마을을 세우고 버티는 데스크톱 방치형 게임"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+run/max_fps=20
 run/low_processor_mode=true
 config/icon="res://icon.svg"
 
@@ -23,11 +24,16 @@ GameState="*res://scripts/autoload/game_state.gd"
 
 [display]
 
-window/size/viewport_width=640
-window/size/viewport_height=360
-window/stretch/mode="canvas_items"
+window/size/viewport_width=1280
+window/size/viewport_height=260
+window/size/borderless=true
+window/size/always_on_top=true
+window/size/transparent=true
+window/per_pixel_transparency/allowed=true
 
 [rendering]
+
+viewport/transparent_background=true
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
