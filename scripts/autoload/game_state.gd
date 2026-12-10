@@ -852,6 +852,8 @@ func _stocked(id: int) -> bool:
 	var def: Dictionary = Defs.BUILDINGS[buildings[id]["type"]]
 	if def.has("makes_gear"):
 		return gear_count(def["makes_gear"]) >= Defs.HERB_STOCK or float(res.get("water", 0.0)) <= 0.0
+	if def.get("meal", false):
+		return minf(stock_days("food"), stock_days("water")) < Defs.MEAL_DAYS   # 남을 때만 밥을 짓는다
 	var days := _stock_days(id)
 	return days < INF and days >= (STOCK_DAYS_MADE if not def.get("consume", {}).is_empty() and def["produce"].has("fuel") else STOCK_DAYS)
 
@@ -866,6 +868,8 @@ func stock_days(k: String) -> float:
 func _stock_days(id: int) -> float:
 	if Defs.BUILDINGS[buildings[id]["type"]].has("makes_gear"):
 		return float(gear_count(Defs.BUILDINGS[buildings[id]["type"]]["makes_gear"]))   # 약 하나를 하루치로 친다
+	if Defs.BUILDINGS[buildings[id]["type"]].get("meal", false):
+		return Defs.MEAL_DAYS   # 먹고 마실 것이 이틀치를 넘으면 그다음은 밥 짓기
 	var days := INF
 	for k: String in Defs.BUILDINGS[buildings[id]["type"]].get("produce", {}):
 		days = minf(days, stock_days(k))
@@ -936,9 +940,22 @@ func health_work(s: Dictionary) -> float:
 	if starving or not fire_lit:
 		return 1.0  # 지금 굶거나 추운 동안에는 마을 전체 능률이 이미 깎여 있다. 건강은 그 뒤에 남는 후유증이다
 	var hp := health(s)
+	var meal := 1.0 + (Defs.MEAL_WORK if cooking() else 0.0)
 	if hp < Defs.HEALTH_ILL:
-		return Defs.HEALTH_ILL_WORK
-	return Defs.HEALTH_TIRED_WORK if hp < Defs.HEALTH_TIRED else 1.0
+		return Defs.HEALTH_ILL_WORK * meal
+	return (Defs.HEALTH_TIRED_WORK if hp < Defs.HEALTH_TIRED else 1.0) * meal
+
+
+## 공동 부엌에서 지금 밥을 짓고 있는지 (일꾼이 있고 식량과 물이 있을 때)
+func cooking() -> bool:
+	if float(res.get("food", 0.0)) <= 0.0 or float(res.get("water", 0.0)) <= 0.0:
+		return false
+	for s in survivors:
+		if s["away"] or bool(s.get("sick", false)) or not buildings.has(s["job"]):
+			continue
+		if Defs.BUILDINGS[buildings[s["job"]]["type"]].get("meal", false):
+			return true
+	return false
 
 
 ## 마을에 있으면서 일할 수 있는(앓아눕지 않은) 사람 수
@@ -1018,6 +1035,7 @@ func _tick_health(seconds: float) -> void:
 	if not fire_lit:
 		loss += Defs.HEALTH_COLD * (2.0 if is_night() else 1.0)
 	var changed := false
+	var meal := Defs.MEAL_RECOVER if cooking() else 1.0
 	for s in survivors:
 		if s.get("away", false):
 			continue  # 원정 중에는 들고 나간 것으로 버틴다
@@ -1026,7 +1044,7 @@ func _tick_health(seconds: float) -> void:
 			# 굶주림·목마름·추위만으로는 앓아눕기 직전까지만 깎인다 (다치거나 원정까지 겹쳐야 눕는다)
 			s["health"] = maxf(health(s) - loss * seconds, minf(health(s), Defs.HEALTH_SICK))
 		else:
-			s["health"] = minf(health(s) + Defs.HEALTH_RECOVER * (2.0 if s.get("sick", false) else 1.0) * seconds, 100.0)
+			s["health"] = minf(health(s) + Defs.HEALTH_RECOVER * (2.0 if s.get("sick", false) else 1.0) * meal * seconds, 100.0)
 		if not s.get("sick", false) and health(s) < Defs.HEALTH_SICK and _able_count() > 1:
 			# 마지막 한 사람은 아파도 눕지 않는다 (모두 누우면 마을이 다시 일어설 수 없다)
 			s["sick"] = true

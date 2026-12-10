@@ -438,6 +438,18 @@ const BUILDINGS := {
 		"produce": {"food": 0.1},
 		"needs_shore": true,
 	},
+	"kitchen": {
+		"name": "공동 부엌",
+		"desc": "남는 식량과 물로 따뜻한 밥을 지어 나눈다. 밥을 먹는 동안 모두 더 빨리 회복하고 일도 조금 잘한다. 식량과 물이 이틀치 넘게 있을 때만 짓는다.",
+		"buildable": true,
+		"size": 2,
+		"cost": {"scrap": 30, "wood": 25},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 1,
+		"consume": {"food": 0.02, "water": 0.02},
+		"meal": true,
+	},
 	"scrapyard": {
 		"name": "고철 작업장",
 		"desc": "폐허에서 쓸 만한 고철을 골라낸다.",
@@ -561,12 +573,12 @@ const BUILDINGS := {
 ## 건축 메뉴의 종류별 탭과 그 안의 건물 순서
 const BUILD_CATEGORIES: Array[Dictionary] = [
 	{"id": "living", "name": "주거", "types": ["shelter"]},
-	{"id": "production", "name": "생산", "types": ["garden", "fishing_spot", "water_collector", "scrapyard", "woodpile", "herb_garden"]},
+	{"id": "production", "name": "생산", "types": ["garden", "fishing_spot", "water_collector", "scrapyard", "woodpile", "herb_garden", "kitchen"]},
 	{"id": "decor", "name": "꾸미기", "types": ["path", "lamp", "crate"]},
 ]
 
 ## 자동 배치 순서. 한 바퀴에 한 명씩 돌아가며 채운다.
-const JOB_PRIORITY: Array[String] = ["water_collector", "garden", "fishing_spot", "woodpile", "herb_garden", "scrapyard"]
+const JOB_PRIORITY: Array[String] = ["water_collector", "garden", "fishing_spot", "woodpile", "herb_garden", "kitchen", "scrapyard"]
 
 # --- 원정 ---------------------------------------------------------------------
 
@@ -634,6 +646,9 @@ const GEAR := {
 }
 const GEAR_ORDER: Array[String] = ["backpack", "boots", "tools", "medicine"]
 ## 약초밭에서 일꾼 한 명이 약 하나를 만드는 데 걸리는 시간(초, 게임 하루 반)과 약초밭이 쌓아 두는 약의 수
+const MEAL_DAYS := 2.0      # 식량과 물이 이만큼(며칠치) 넘게 있어야 밥을 짓는다
+const MEAL_RECOVER := 1.5   # 밥을 먹는 동안 건강 회복 배수
+const MEAL_WORK := 0.1      # 밥을 먹는 동안 일 능률 덧셈
 const HERB_SECONDS := 2160.0
 const HERB_STOCK := 3
 ## 약 하나가 올려 주는 건강
