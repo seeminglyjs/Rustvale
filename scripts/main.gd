@@ -475,9 +475,23 @@ func _place_panel(anchor_x: float, again := true) -> void:
 			_place_panel(anchor_x, false)
 
 
+## 한글 낱말 중간에서 줄이 바뀌지 않게 글자 사이에 낱말 이음표(U+2060, 폭 없음)를 끼운다. 줄은 띄어쓰기에서만 바뀐다.
+static func _kr(text: String) -> String:
+	var out := ""
+	for i in text.length():
+		var c := text[i]
+		out += c
+		if i + 1 < text.length() and c != " " and c != "\n" and text[i + 1] != " " and text[i + 1] != "\n":
+			var a := c.unicode_at(0)
+			var b := text.unicode_at(i + 1)
+			if (a >= 0xAC00 and a <= 0xD7A3) or (b >= 0xAC00 and b <= 0xD7A3):
+				out += char(0x2060)
+	return out
+
+
 func _label(text: String, color := Color.WHITE, font_size := 13) -> Label:
 	var l := Label.new()
-	l.text = text
+	l.text = _kr(text)
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_font_size_override("font_size", font_size)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -749,7 +763,7 @@ func _refresh_building_panel() -> void:
 		for k: String in consume:
 			lines.append("소비: %s %.1f/분" % [Defs.RESOURCE_NAMES[k], float(consume[k]) * workers.size() * 60.0])
 	var info: Label = _panel_refs["info"]
-	info.text = "\n".join(lines)
+	info.text = _kr("\n".join(lines))
 	info.visible = not lines.is_empty()
 
 	var repairs: Dictionary = _panel_refs.get("repairs", {})
@@ -952,7 +966,7 @@ func _open_upgrades_panel() -> void:
 func _refresh_upgrades_panel() -> void:
 	var gs := GameState
 	var have: Label = _panel_refs["have"]
-	have.text = "가진 광물: %s" % (Defs.format_minerals(gs.minerals) if not gs.minerals.is_empty() else "없음")
+	have.text = _kr("가진 광물: %s" % (Defs.format_minerals(gs.minerals) if not gs.minerals.is_empty() else "없음"))
 	var buttons: Dictionary = _panel_refs["upgrades"]
 	for id: String in buttons:
 		var def: Dictionary = Defs.UPGRADES[id]

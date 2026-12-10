@@ -288,6 +288,7 @@ def main():
         w = max(len(r) for r in rows)
         px = {(x, LATIN_TOP + y) for y, r in enumerate(rows) for x, c in enumerate(r) if c == "#"}
         glyphs.append((ord(ch), w, px, 4 if ch == " " else w + 1))
+    glyphs.append((0x2060, 1, set(), 0))            # 낱말 이음표(폭 없음): 게임이 한글 낱말 중간에서 줄을 바꾸지 않게 끼워 넣는다
     for i in range(11172):
         cho, jung, jong = CHO[i // 588], JUNG[(i // 28) % 21], JONG[i % 28]
         glyphs.append((0xAC00 + i, W, syllable(cho, jung, jong), ADV))
