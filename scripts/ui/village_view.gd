@@ -843,6 +843,26 @@ func _draw_cave_work(base: Vector2) -> void:
 				_main.draw_line(a0, a1, Color(GOLD, fade), 1.0)
 				if i % 2 == 0:
 					_main.draw_line(a1, a1 + dir.rotated(0.7) * 2.0, Color(GOLD, fade * 0.8), 1.0)
+		# 돌가루: 칠 때마다 굴 천장에서 부스러기가 떨어지고, 바닥에 닿으면 먼지가 살짝 인다
+		const GRIT: Array[Color] = [Color(0.74, 0.70, 0.62), Color(0.52, 0.49, 0.45), Color(0.36, 0.33, 0.31)]
+		var drop := (beat - n) / 0.9
+		if drop < 1.0:
+			var floor_y := mouth.end.y + 3.0
+			for i in 7:
+				var h := absi(hash(seed + 101 + i * 29))
+				var start := (h % 30) / 100.0                    # 알갱이마다 조금씩 늦게 떨어진다
+				var t := (drop - start) / 0.55
+				if t < 0.0:
+					continue
+				var x := mouth.position.x + 1.0 + h % int(mouth.size.x - 2) + sin(t * 3.0 + i) * 0.6
+				var y := mouth.position.y - 1.0 + (floor_y - mouth.position.y) * minf(t * t, 1.0)   # 점점 빨라진다
+				var c: Color = GRIT[(h / 7) % GRIT.size()]
+				if t < 1.0:
+					var grain := Vector2(2, 2) if (h / 3) % 4 == 0 else Vector2.ONE
+					_main.draw_rect(Rect2(Vector2(x, y).round(), grain), c)
+				elif t < 1.9:                                    # 바닥에 닿아 이는 먼지
+					var k := (t - 1.0) / 0.9
+					_main.draw_circle(Vector2(x, floor_y - k * 2.5), 1.0 + k * 1.8, Color(0.72, 0.68, 0.60, 0.32 * (1.0 - k)))
 
 
 ## 비: 보이는 땅 위에만 빗줄기를 긋는다 (투명한 바깥까지 긋으면 바탕화면에 비가 오는 것처럼 보인다).
