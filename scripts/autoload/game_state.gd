@@ -70,8 +70,10 @@ var expeditions: Array[Dictionary] = []
 ## 돌아온 원정의 결과. 플레이어가 확인하면 지운다 (자원과 장비는 돌아온 순간 이미 더해져 있다).
 ## [{ "dest", "members", "loot": {자원: int}, "gear": Array(장비 id), "poor": bool }]
 var reports: Array[Dictionary] = []
-## 가진 장비: id → 개수
+## 아무도 끼지 않은(남는) 장비: id → 개수. 생존자가 낀 장비는 그 사람의 "gear" { 칸: id } 에 있다.
 var gear: Dictionary = {}
+## 남는 장비를 알아서 나눠 주는지 (설정에서 끄면 생존자 메뉴에서 직접 끼우고 뺀다)
+var auto_gear: bool = true
 ## 약초밭에서 다음 약 하나까지 쌓인 일(초)
 var herb_progress: float = 0.0
 var auto_medicine: bool = true      # 병났거나 아픈 사람에게 약을 알아서 준다 (설정에서 끌 수 있다)
@@ -345,7 +347,7 @@ func workers_at(id: int) -> Array[String]:
 func _new_survivor(survivor_name: String, joined: float, role := "worker") -> Dictionary:
 	return {"name": survivor_name, "job": -1, "joined": joined, "away": false,
 			"role": role if Defs.ROLES.has(role) else "worker", "xp": {}, "progress": 0.0,
-			"health": 100.0, "sick": false}
+			"health": 100.0, "sick": false, "gear": {}}
 
 
 # --- 직업 --------------------------------------------------------------------
@@ -531,7 +533,7 @@ func _tick_roles(seconds: float) -> void:
 			continue
 		var type := "tree" if role == "lumberjack" else "rock"
 		var need := Defs.CHOP_SECONDS if role == "lumberjack" else Defs.MINE_SECONDS
-		s["progress"] = float(s["progress"]) + seconds * _haul * efficiency * _gather_speed(role) * health_work(s)
+		s["progress"] = float(s["progress"]) + seconds * _haul * efficiency * _gather_speed(role) * work_power(s)
 		while true:
 			var target := _gather_target(type)
 			var in_cave: bool = target >= 0 and buildings[target]["type"] == "cave"
@@ -571,8 +573,132 @@ func present_count() -> int:
 	return n
 
 
+## 남는(아무도 끼지 않은) 장비의 수
 func gear_count(id: String) -> int:
 	return int(gear.get(id, 0))
+
+
+## 마을이 가진 장비의 수 (남는 것 + 생존자가 낀 것)
+func gear_total(id: String) -> int:
+	var n := gear_count(id)
+	for s in survivors:
+		for slot: String in s.get("gear", {}):
+			if s["gear"][slot] == id:
+				n += 1
+	return n
+
+
+## 마을이 가진 장비 모두: id → 개수 (남는 것 + 생존자가 낀 것)
+func gear_totals() -> Dictionary:
+	var out := {}
+	for id: String in Defs.GEAR_ORDER:
+		if gear_total(id) > 0:
+			out[id] = gear_total(id)
+	return out
+
+
+## 그 칸에 끼우는 장비 id (칸마다 한 가지)
+func gear_for_slot(slot: String) -> String:
+	for id: String in Defs.GEAR_ORDER:
+		if Defs.GEAR[id].get("slot", "") == slot:
+			return id
+	return ""
+
+
+func set_auto_gear(on: bool) -> void:
+	auto_gear = on
+	_after_action()
+
+
+## 그 사람이 그 장비를 끼고 있는지
+func has_gear(s: Dictionary, id: String) -> bool:
+	return (s.get("gear", {}) as Dictionary).values().has(id)
+
+
+## 그 사람이 그 칸에 낀 장비 id (없으면 "")
+func equipped(s: Dictionary, slot: String) -> String:
+	return String(s.get("gear", {}).get(slot, ""))
+
+
+## 남는 장비 하나를 index 번째 사람에게 끼운다. 그 칸에 다른 것이 있으면 빼서 남는 쪽에 둔다. 원정 중이면 못 한다.
+func equip(index: int, id: String) -> bool:
+	if index < 0 or index >= survivors.size() or not Defs.GEAR.has(id) or not Defs.GEAR[id].has("slot"):
+		return false
+	var s: Dictionary = survivors[index]
+	if s.get("away", false) or gear_count(id) <= 0:
+		return false
+	var slot: String = Defs.GEAR[id]["slot"]
+	_take_off(s, slot)
+	_put_on(s, id)
+	_after_action()
+	return true
+
+
+## index 번째 사람의 그 칸에서 장비를 빼 남는 쪽에 둔다.
+func unequip(index: int, slot: String) -> bool:
+	if index < 0 or index >= survivors.size():
+		return false
+	var s: Dictionary = survivors[index]
+	if s.get("away", false) or equipped(s, slot) == "":
+		return false
+	_take_off(s, slot)
+	_after_action()
+	return true
+
+
+func _put_on(s: Dictionary, id: String) -> void:
+	gear[id] = gear_count(id) - 1
+	if gear_count(id) <= 0:
+		gear.erase(id)
+	if not s.has("gear"):
+		s["gear"] = {}
+	s["gear"][Defs.GEAR[id]["slot"]] = id
+
+
+func _take_off(s: Dictionary, slot: String) -> void:
+	var id := equipped(s, slot)
+	if id == "":
+		return
+	s["gear"].erase(slot)
+	gear[id] = gear_count(id) + 1
+
+
+## 그 장비가 그 사람에게 쓸모 있는지: 배낭·신발은 원정대, 연장 세트는 마을 일을 하는 사람
+func _gear_suits(s: Dictionary, id: String) -> bool:
+	var scout := role_of(s) == "scout"
+	return scout if Defs.GEAR[id]["who"] == "scout" else not scout
+
+
+## 남는 장비를 알아서 나눠 준다 (auto_gear 일 때). 쓸모없는 사람이 낀 것(직업을 바꾼 경우)은 먼저 거둔다.
+## 숙련 단계가 높은 사람부터 받는다 (원정대는 숙련이 높은 사람부터 뽑히므로 원정에 나갈 사람이 먼저 받는다).
+## 원정 중인 사람의 장비는 건드리지 않는다.
+func _distribute_gear() -> void:
+	if not auto_gear:
+		return
+	for s in survivors:
+		if s.get("away", false):
+			continue
+		for slot: String in (s.get("gear", {}) as Dictionary).keys():
+			if not _gear_suits(s, s["gear"][slot]):
+				_take_off(s, slot)
+	var order: Array[Dictionary] = []
+	for s in survivors:
+		if not s.get("away", false):
+			order.append(s)
+	order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return role_xp(a) > role_xp(b))
+	for id: String in Defs.GEAR_ORDER:
+		if not Defs.GEAR[id].has("slot"):
+			continue
+		for s in order:
+			if gear_count(id) <= 0:
+				break
+			if _gear_suits(s, id) and equipped(s, Defs.GEAR[id]["slot"]) == "":
+				_put_on(s, id)
+
+
+## 일 능률: 건강에 따른 배수에 연장 세트를 더한다
+func work_power(s: Dictionary) -> float:
+	return health_work(s) * (1.0 + (Defs.TOOLS_BONUS if has_gear(s, "tools") else 0.0))
 
 
 func can_afford(cost: Dictionary) -> bool:
@@ -857,6 +983,7 @@ func _rebuild_occupied() -> void:
 ## 한 명씩 배치하면서, 물·식량·연료 중 순변화가 NEED_MARGIN 아래인 것이 있으면
 ## 가장 모자란 자원을 만드는 건물에 먼저 보낸다. 모두 넉넉하면 일꾼이 적은 건물부터 채운다.
 func assign_jobs() -> void:
+	_distribute_gear()
 	var was_helping := {}
 	var pool: Array = []  # 일꾼 먼저, 그다음 급할 때 도울 사람들 (쉬는 원정대 → 광부 → 나무꾼)
 	for role: String in ["worker", "scout", "miner", "lumberjack"]:
@@ -1116,7 +1243,7 @@ func _nursery_share() -> float:
 	var demand := 0.0
 	for s in survivors:
 		if not s["away"] and not is_sick(s) and acting_role(s) == "lumberjack":
-			demand += health_work(s) * _haul * efficiency * _gather_speed("lumberjack") / Defs.CHOP_SECONDS
+			demand += work_power(s) * _haul * efficiency * _gather_speed("lumberjack") / Defs.CHOP_SECONDS
 	if demand <= 0.0:
 		return 1.0
 	return clampf(nursery_power() / Defs.NURSERY_SECONDS / demand, Defs.EDGE_SPEED, 1.0)
@@ -1131,7 +1258,7 @@ func nursery_power() -> float:
 		if s["away"] or is_sick(s) or not buildings.has(s["job"]):
 			continue
 		if Defs.BUILDINGS[buildings[s["job"]]["type"]].get("grows_trees", false):
-			power += health_work(s) * efficiency
+			power += work_power(s) * efficiency
 	return power
 
 
@@ -1174,7 +1301,7 @@ func herb_power() -> float:
 		if s["away"] or is_sick(s) or not buildings.has(s["job"]):
 			continue
 		if Defs.BUILDINGS[buildings[s["job"]]["type"]].has("makes_gear"):
-			power += health_work(s) * efficiency
+			power += work_power(s) * efficiency
 	return power
 
 
@@ -1345,7 +1472,6 @@ func _update_rates() -> void:
 		efficiency *= Defs.PENALTY_NO_FIRE
 	if starving:
 		efficiency *= Defs.PENALTY_STARVING
-	efficiency *= 1.0 + Defs.TOOLS_BONUS * mini(gear_count("tools"), Defs.TOOLS_MAX)
 	efficiency *= 1.0 + upgrade_bonus("alloy")
 
 	var r := {}
@@ -1358,7 +1484,7 @@ func _update_rates() -> void:
 	for s in survivors:
 		if s["away"] or acting_role(s) != "worker" or is_sick(s):
 			continue
-		var skill := (Defs.HELP_SKILL if is_helping(s) else 1.0 + Defs.WORKER_BONUS_PER_LEVEL * (role_level(s) - 1)) * health_work(s)
+		var skill := (Defs.HELP_SKILL if is_helping(s) else 1.0 + Defs.WORKER_BONUS_PER_LEVEL * (role_level(s) - 1)) * work_power(s)
 		if buildings.has(s["job"]):
 			power[s["job"]] = float(power.get(s["job"], 0.0)) + skill
 		else:
@@ -1396,10 +1522,10 @@ func _update_rates() -> void:
 		var level := role_level(s)
 		match acting_role(s):
 			"lumberjack":
-				var speed := health_work(s) * _haul * efficiency * _gather_speed("lumberjack") * (_nursery_share() if gather_targets["tree"] >= 0 else Defs.EDGE_SPEED)
+				var speed := work_power(s) * _haul * efficiency * _gather_speed("lumberjack") * (_nursery_share() if gather_targets["tree"] >= 0 else Defs.EDGE_SPEED)
 				r["wood"] += (Defs.WOOD_PER_TREE + Defs.WOOD_PER_LEVEL * (level - 1)) / Defs.CHOP_SECONDS * speed
 			"miner":
-				var speed := health_work(s) * _haul * efficiency * _gather_speed("miner") * (1.0 if gather_targets["rock"] >= 0 else Defs.EDGE_SPEED)
+				var speed := work_power(s) * _haul * efficiency * _gather_speed("miner") * (1.0 if gather_targets["rock"] >= 0 else Defs.EDGE_SPEED)
 				r["scrap"] += (_cave_scrap() if mining_cave() else Defs.SCRAP_PER_ROCK) / Defs.MINE_SECONDS * speed
 
 	# 목재가 바닥나면 장작 패는 곳은 들어오는 만큼만 돌아간다
@@ -1429,10 +1555,14 @@ func expedition_supplies(dest: String, count: int) -> Dictionary:
 	return out
 
 
-## count 명이 dest 에 다녀오는 데 걸리는 시간(초). 신발이 모두에게 돌아가면 가장 빠르다.
+## count 명이 dest 에 다녀오는 데 걸리는 시간(초). 뽑힐 사람들이 모두 신발을 신었으면 가장 빠르다.
 func expedition_seconds(dest: String, count: int) -> float:
 	var base := float(Defs.EXPEDITIONS[dest]["minutes"]) * 60.0
-	var shod := mini(gear_count("boots"), count)
+	var shod := 0
+	var ready := _scouts_ready()
+	for i in mini(count, ready.size()):
+		if has_gear(ready[i], "boots"):
+			shod += 1
 	return base * (1.0 - Defs.BOOTS_BONUS * shod / float(maxi(count, 1))) * (1.0 - (Defs.BRIDGE_EXPEDITION if bridge_fixed() else 0.0))
 
 
@@ -1505,13 +1635,15 @@ func _finish_expedition(e: Dictionary) -> void:
 	var def: Dictionary = Defs.EXPEDITIONS[e["dest"]]
 	var members: Array = e["members"]
 	var poor := randf() < Defs.RISK_POOR_CHANCE[int(def["risk"])]
-	var packs := mini(gear_count("backpack"), members.size())
+	var by_name := {}
+	for s in survivors:
+		by_name[s["name"]] = s
 	var loot := {}
 	for k: String in def["loot"]:
 		var total := 0.0
 		for m in members.size():
 			var share := randf_range(float(def["loot"][k][0]), float(def["loot"][k][1]))
-			if m < packs:
+			if by_name.has(members[m]) and has_gear(by_name[members[m]], "backpack"):
 				share *= 1.0 + Defs.BACKPACK_BONUS
 			total += share
 		if poor:
@@ -1536,7 +1668,8 @@ func _finish_expedition(e: Dictionary) -> void:
 		if members.has(s["name"]):
 			s["away"] = false
 			_hurt(s, Defs.EXPEDITION_WEAR)   # 원정은 고되다
-			if randf() < Defs.RISK_INJURY_CHANCE[int(def["risk"])] * (2.0 if poor else 1.0):
+			var careful := Defs.BOOTS_INJURY if has_gear(s, "boots") else 1.0   # 튼튼한 신발을 신으면 덜 다친다
+			if randf() < Defs.RISK_INJURY_CHANCE[int(def["risk"])] * (2.0 if poor else 1.0) * careful:
 				_hurt(s, Defs.EXPEDITION_INJURY)   # 위험한 곳일수록 다쳐서 돌아온다
 				hurt.append(s["name"])
 	reports.append({"dest": e["dest"], "members": members, "loot": loot, "gear": found, "poor": poor, "minerals": rare, "hurt": hurt})
@@ -1692,8 +1825,8 @@ func choice_blocker(index: int, choice: int) -> String:
 	for id: String in c.get("gear_cost", {}):
 		if gear_count(id) < int(c["gear_cost"][id]):
 			return "%s 없음" % Defs.GEAR[id]["name"]
-	if c.get("gear", {}).has("tools") and gear_count("tools") >= Defs.TOOLS_MAX:
-		return "연장 세트가 이미 넉넉함"
+	if c.get("gear", {}).has("tools") and gear_total("tools") >= survivors.size():
+		return "연장 세트가 이미 모두에게 있음"
 	if c.get("join", false) and survivors.size() >= capacity():
 		return "잘 곳이 없음 (거처를 더 지으세요)"
 	if c.has("hurt") and _able_count() < 2:
@@ -1774,6 +1907,7 @@ func _decide(index: int, choice: int, auto: bool) -> void:
 	text = text.replace("{who}", who)
 	if not got.is_empty():
 		text += " (%s)" % ", ".join(got)
+	_distribute_gear()
 	_update_rates()
 	last_decision_result = text
 	if auto:
@@ -1819,6 +1953,7 @@ func _pay(cost: Dictionary) -> void:
 
 
 func _after_action() -> void:
+	_distribute_gear()
 	_update_rates()
 	changed.emit()
 	save_game()
@@ -1851,6 +1986,7 @@ func save_game() -> void:
 		"herb_progress": herb_progress,
 		"nursery_progress": nursery_progress,
 		"auto_medicine": auto_medicine,
+		"auto_gear": auto_gear,
 		"nursery_trees": nursery_trees,
 		"minerals": minerals,
 		"upgrades": upgrades,
@@ -1945,6 +2081,10 @@ func load_game() -> bool:
 		loaded["health"] = clampf(float(s.get("health", 100.0)), 0.0, 100.0)
 		loaded["sick"] = bool(s.get("sick", false))
 		loaded["ill"] = bool(s.get("ill", false))
+		for slot: String in s.get("gear", {}):
+			var id := String(s["gear"][slot])
+			if Defs.GEAR.has(id) and Defs.GEAR[id].get("slot", "") == slot:
+				loaded["gear"][slot] = id
 		for role: String in s.get("xp", {}):
 			if Defs.ROLES.has(role):
 				loaded["xp"][role] = float(s["xp"][role])
@@ -1974,6 +2114,7 @@ func load_game() -> bool:
 	herb_progress = float(data.get("herb_progress", 0.0))
 	nursery_progress = float(data.get("nursery_progress", 0.0))
 	auto_medicine = bool(data.get("auto_medicine", true))
+	auto_gear = bool(data.get("auto_gear", true))
 	nursery_trees = clampi(int(data.get("nursery_trees", 0)), 0, Defs.NURSERY_STOCK) if _nearest_of("nursery") >= 0 else 0
 	gear = {}
 	for id: String in data.get("gear", {}):

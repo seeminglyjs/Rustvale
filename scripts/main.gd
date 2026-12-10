@@ -864,11 +864,12 @@ func _open_expedition_panel() -> void:
 	var box := _new_panel("expedition", "원정", _nav_x("expedition"))
 	_panel_refs["signature"] = _expedition_signature()
 	box.add_child(_label("생존자를 마을 밖으로 보내 물자를 구해 옵니다. 떠난 사람은 돌아올 때까지 마을 일을 하지 못합니다.", COL_TEXT_DIM, 12))
-	if not gs.gear.is_empty():
-		var gear_label := _label("가진 장비: %s" % Defs.format_gear(gs.gear), COL_GOOD, 12)
-		var tips: PackedStringArray = []
+	var totals := gs.gear_totals()
+	if not totals.is_empty():
+		var gear_label := _label("가진 장비: %s" % Defs.format_gear(totals), COL_GOOD, 12)
+		var tips: PackedStringArray = ["배낭과 신발은 그것을 낀 원정대원에게만 효과가 있습니다 (생존자 메뉴에서 확인)."]
 		for id: String in Defs.GEAR_ORDER:
-			if gs.gear_count(id) > 0:
+			if totals.has(id):
 				tips.append("%s — %s" % [Defs.GEAR[id]["name"], Defs.GEAR[id]["desc"]])
 		gear_label.tooltip_text = "\n".join(tips)
 		gear_label.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -918,7 +919,7 @@ func _expedition_signature() -> String:
 	var dests: PackedStringArray = []
 	for e in gs.expeditions:
 		dests.append(e["dest"])
-	return "%s|%d|%s" % [",".join(dests), gs.reports.size(), Defs.format_gear(gs.gear)]
+	return "%s|%d|%s" % [",".join(dests), gs.reports.size(), Defs.format_gear(gs.gear_totals())]
 
 
 func _change_party(by: int) -> void:
@@ -963,11 +964,19 @@ func _open_survivors_panel() -> void:
 	var gs := GameState
 	var box := _new_panel("survivors", "생존자 %d/%d" % [gs.survivors.size(), gs.capacity()], _nav_x("survivors"))
 	box.add_child(_label("직업은 언제든 바꿀 수 있습니다. 경험치는 직업별로 따로 쌓입니다.", COL_TEXT_DIM, 11))
+	var spare := {}
+	for id: String in gs.gear:
+		if Defs.GEAR[id].has("slot"):
+			spare[id] = gs.gear[id]
+	var gear_hint := "장비는 알아서 나눠 줍니다 (설정에서 끄면 직접 끼우고 뺍니다)." if gs.auto_gear else "장비를 직접 끼우고 뺍니다."
+	if not spare.is_empty():
+		gear_hint += "\n남는 장비: %s" % Defs.format_gear(spare)
+	box.add_child(_label(gear_hint, COL_TEXT_DIM, 11))
 	var sig: PackedStringArray = []
 	for i in gs.survivors.size():
 		var s: Dictionary = gs.survivors[i]
 		var role := gs.role_of(s)
-		sig.append("%s:%s:%d:%s:%s:%s:%d" % [s["name"], role, gs.role_level(s), s["away"], gs.health_of(s)[0], gs.can_give_medicine(i), gs.gear_count("medicine")])
+		sig.append(_survivor_signature(s))
 		var days := int((gs.elapsed - float(s["joined"])) / GameState.SECONDS_PER_DAY)
 		var health: Array = gs.health_of(s)
 		box.add_child(HSeparator.new())
@@ -982,6 +991,7 @@ func _open_survivors_panel() -> void:
 					GameState.give_medicine.bind(i))
 			med.add_theme_font_size_override("font_size", 12)
 			box.add_child(med)
+		_add_gear_row(box, i)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 3)
 		for r: String in Defs.ROLE_ORDER:
@@ -999,12 +1009,56 @@ func _open_survivors_panel() -> void:
 	_panel_refs["signature"] = "|".join(sig)
 
 
-## 직업이나 단계가 바뀌면 생존자 패널을 다시 만든다
+## 생존자 한 명의 장비 칸 줄: 칸마다 단추 하나. 자동으로 나눠 줄 때는 보기만 한다.
+func _add_gear_row(box: VBoxContainer, index: int) -> void:
+	var gs := GameState
+	var s: Dictionary = gs.survivors[index]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 3)
+	for slot: String in Defs.GEAR_SLOT_ORDER:
+		var id := gs.equipped(s, slot)
+		var slot_id := gs.gear_for_slot(slot)
+		var text := "%s: %s" % [Defs.GEAR_SLOTS[slot], Defs.GEAR[id]["name"] if id != "" else "—"]
+		var b := _panel_button(text, func() -> void: pass)
+		b.custom_minimum_size = Vector2(0, 22)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 11)
+		if id != "":
+			b.tooltip_text = Defs.GEAR[id]["desc"]
+			b.add_theme_color_override("font_color", COL_GOOD)
+			b.add_theme_color_override("font_disabled_color", COL_GOOD)
+		else:
+			b.tooltip_text = "%s 칸 — %s" % [Defs.GEAR_SLOTS[slot], Defs.GEAR[slot_id]["name"]]
+			b.add_theme_color_override("font_color", COL_TEXT_DIM)
+		if gs.auto_gear or s["away"]:
+			b.disabled = true
+			if s["away"]:
+				b.tooltip_text += "\n원정 중이라 바꿀 수 없습니다."
+		elif id != "":
+			b.pressed.connect(func() -> void: GameState.unequip(index, slot))
+			b.tooltip_text += "\n누르면 뺍니다."
+		elif gs.gear_count(slot_id) > 0:
+			b.text = "%s: %s 끼우기" % [Defs.GEAR_SLOTS[slot], Defs.GEAR[slot_id]["name"]]
+			b.pressed.connect(func() -> void: GameState.equip(index, slot_id))
+		else:
+			b.disabled = true
+			b.tooltip_text += "\n남는 것이 없습니다."
+		row.add_child(b)
+	box.add_child(row)
+
+
+func _survivor_signature(s: Dictionary) -> String:
+	var gs := GameState
+	return "%s:%s:%d:%s:%s:%s:%d:%s:%s:%s" % [s["name"], gs.role_of(s), gs.role_level(s), s["away"], gs.health_of(s)[0],
+			gs.can_give_medicine(gs.survivors.find(s)), gs.gear_count("medicine"), s.get("gear", {}), gs.gear, gs.auto_gear]
+
+
+## 직업이나 단계, 장비가 바뀌면 생존자 패널을 다시 만든다
 func _refresh_survivors_panel() -> void:
 	var gs := GameState
 	var sig: PackedStringArray = []
 	for s in gs.survivors:
-		sig.append("%s:%s:%d:%s:%s:%s:%d" % [s["name"], gs.role_of(s), gs.role_level(s), s["away"], gs.health_of(s)[0], gs.can_give_medicine(gs.survivors.find(s)), gs.gear_count("medicine")])
+		sig.append(_survivor_signature(s))
 	if "|".join(sig) != _panel_refs.get("signature", ""):
 		_open_survivors_panel.call_deferred()
 
@@ -1176,6 +1230,13 @@ func _open_menu_panel() -> void:
 		GameState.auto_medicine = on
 		GameState.save_game())
 	box.add_child(meds)
+	var kit := CheckButton.new()
+	kit.text = "장비 자동으로 나눠 주기"
+	kit.focus_mode = Control.FOCUS_NONE
+	kit.button_pressed = GameState.auto_gear
+	kit.tooltip_text = "연장 세트는 마을 일을 하는 사람에게, 배낭과 신발은 원정대에게 숙련이 높은 사람부터 줍니다."
+	kit.toggled.connect(GameState.set_auto_gear)
+	box.add_child(kit)
 	box.add_child(_panel_button("띠 접기 (H)", set_collapsed.bind(true)))
 	box.add_child(_panel_button("게임 종료", _quit))
 	box.add_child(_panel_button("화면 처음 위치로 (Home)", func() -> void:
