@@ -1,8 +1,8 @@
 """소품을 블렌더로 모델링해 렌더한다. build_sprites.py 가 이 렌더를 픽셀 그림으로 줄여 쓴다.
 
-    blender --background --python tools/blender_props.py -- assets/source/own
+    blender --background --python tools/blender_props.py -- assets/source/own [이름 ...]
 
-만드는 것: cave(동굴), rubble(잔해 더미), woodpile(장작 패는 곳), stove_on / stove_off(난로).
+만드는 것: cave / cave_1(동굴), rock_0~2(바위), woodpile(장작 패는 곳), stove_on / stove_off(난로).
 카메라는 게임과 같은 2:1 등각(수평 45도, 위에서 30도 내려다봄), 직교 투영. 1 단위 = 타일 한 변.
 512px 로 렌더해서 8분의 1(64px)로 줄이면 1 단위가 22.6px(타일 마름모 32x16)이 된다.
 n x n 칸짜리는 가운데가 원점이고, 줄인 그림의 맨 아래 가운데가 바닥의 아래 꼭짓점이다.
@@ -113,6 +113,8 @@ def M(name):
             "iron": lambda: material("iron", noisy((0.012, 0.012, 0.016), (0.05, 0.05, 0.06), 5.0, spec=0.5, rough=0.5)),
             "rust": lambda: material("rust", noisy((0.10, 0.035, 0.015), (0.25, 0.10, 0.04), 12.0)),
             "steel": lambda: material("steel", flat((0.45, 0.47, 0.5, 1))),
+            "water": lambda: material("water", flat((0.10, 0.30, 0.42, 1))),
+            "copper": lambda: material("copper", flat((0.55, 0.22, 0.08, 1))),
         }[name]()
     return MATS[name]
 
@@ -211,24 +213,26 @@ def render(name, n=2, ortho=2.8284, look_z=None, sun=4.2, sky=0.22):
 
 # --- 소품 ---------------------------------------------------------------------
 
-def cave():
+def cave(variant=0):
     """동굴(2x2 칸): 각진 바윗덩이가 겹쳐 솟은 바위산에 굴을 파고 갱목과 등불을 넣는다.
     다른 소품보다 크게 찍는다(ortho 1.9). build_sprites 가 테두리에 맞춰 잘라 쓴다."""
     reset()
     ang = math.radians(36)                       # 굴이 뚫린 방향: 화면 왼쪽 아래 면에서 카메라 쪽으로 돌린 쪽
     d = Vector((math.sin(ang), -math.cos(ang), 0))
     side = Vector((math.cos(ang), math.sin(ang), 0))
+    v = variant * 20                              # 모양마다 바위 생김새(씨앗)와 얹힌 덩이 자리를 바꾼다
+    m = -1.0 if variant % 2 else 1.0
     rocks = [
-        rock((0.0, 0.08, 0.40), (0.66, 0.62, 0.66), 1, rough=0.30),       # 몸통
-        rock((-0.10, 0.30, 0.78), (0.40, 0.38, 0.36), 2),                 # 뒤 봉우리
-        rock((0.38, 0.20, 0.46), (0.40, 0.38, 0.44), 3),                  # 오른쪽 어깨
-        rock((-0.52, 0.10, 0.30), (0.34, 0.32, 0.38), 4),                 # 왼쪽 어깨
-        rock((0.66, -0.16, 0.18), (0.22, 0.22, 0.26), 5),                 # 입구 오른쪽
-        rock((-0.30, -0.62, 0.13), (0.18, 0.18, 0.20), 6),                # 입구 왼쪽
-        rock((-0.30, 0.00, 0.80), (0.26, 0.24, 0.24), 9),                 # 왼쪽 위에 얹힌 덩이
-        rock((0.20, 0.40, 0.86), (0.24, 0.24, 0.22), 10),
-        rock((-0.62, -0.38, 0.08), (0.12, 0.12, 0.11), 7, sub=1),         # 굴러 나온 돌
-        rock((0.62, -0.50, 0.07), (0.11, 0.11, 0.10), 8, sub=1),
+        rock((0.0, 0.08, 0.40), (0.66, 0.62, 0.66), 1 + v, rough=0.30),       # 몸통
+        rock((-0.10 * m, 0.30, 0.78), (0.40, 0.38, 0.36), 2 + v),             # 뒤 봉우리
+        rock((0.38, 0.20, 0.46), (0.40, 0.38, 0.44), 3 + v),                  # 오른쪽 어깨
+        rock((-0.52, 0.10, 0.30), (0.34, 0.32, 0.38), 4 + v),                 # 왼쪽 어깨
+        rock((0.66, -0.16, 0.18), (0.22, 0.22, 0.26), 5 + v),                 # 입구 오른쪽
+        rock((-0.30, -0.62, 0.13), (0.18, 0.18, 0.20), 6 + v),                # 입구 왼쪽
+        rock((-0.30 * m, 0.00, 0.80 + 0.06 * variant), (0.26, 0.24, 0.24), 9 + v),   # 위에 얹힌 덩이
+        rock((0.20 * m, 0.40, 0.86 - 0.10 * variant), (0.24, 0.24, 0.22), 10 + v),
+        rock((-0.62, -0.38, 0.08), (0.12, 0.12, 0.11), 7 + v, sub=1),         # 굴러 나온 돌
+        rock((0.62, -0.50, 0.07), (0.11, 0.11, 0.10), 8 + v, sub=1),
     ]
     # 굴: 둥근 천장의 통로를 바위에서 파낸다
     bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=1.0, depth=1.6, location=(0, 0, 0))
@@ -254,28 +258,27 @@ def cave():
     bpy.ops.object.light_add(type="POINT", location=(p.x + d.x * 0.08, p.y + d.y * 0.08, 0.36))
     bpy.context.object.data.energy = 3.0
     bpy.context.object.data.color = (1.0, 0.6, 0.25)
-    render("cave", ortho=1.9, look_z=0.40)
+    render("cave" if variant == 0 else "cave_%d" % variant, ortho=1.9, look_z=0.40)
 
 
-def rubble():
-    """잔해 더미(1x1 칸): 무너진 콘크리트 덩이와 삐져나온 철근, 녹슨 철판."""
+def boulder(variant):
+    """바위(1x1 칸): 이끼 낀 자연석. 모양 세 가지 — 큰 덩이 하나, 기댄 두 덩이, 납작한 너럭바위."""
     reset()
-    parts = [
-        box((-0.05, 0.05, 0.10), (0.62, 0.44, 0.16), "concrete", rot=(0.16, -0.10, 0.5)),   # 비스듬히 누운 큰 판
-        box((0.14, -0.12, 0.15), (0.34, 0.30, 0.14), "concrete", rot=(-0.35, 0.22, -0.4)),
-        rock((-0.24, -0.16, 0.08), (0.17, 0.15, 0.12), 3, mat="concrete"),
-        rock((0.26, 0.16, 0.07), (0.15, 0.14, 0.11), 5, mat="concrete"),
-        rock((0.02, -0.30, 0.05), (0.10, 0.10, 0.08), 7, sub=1, mat="concrete"),
-        rock((-0.34, 0.16, 0.05), (0.09, 0.09, 0.07), 9, sub=1, mat="concrete"),
-    ]
-    for o in parts[:2]:
-        bpy.context.view_layer.objects.active = o
-        bpy.ops.object.transform_apply(scale=True, rotation=True, location=True)
+    if variant == 0:
+        parts = [rock((0.0, 0.02, 0.20), (0.36, 0.33, 0.34), 31, rough=0.36),
+                 rock((0.30, -0.20, 0.08), (0.15, 0.14, 0.13), 32, sub=1),
+                 rock((-0.32, -0.16, 0.05), (0.09, 0.09, 0.08), 33, sub=1)]
+    elif variant == 1:
+        parts = [rock((-0.14, 0.06, 0.20), (0.27, 0.26, 0.34), 41),
+                 rock((0.20, -0.04, 0.14), (0.24, 0.23, 0.24), 42),
+                 rock((0.02, -0.30, 0.06), (0.11, 0.11, 0.10), 43, sub=1),
+                 rock((-0.36, -0.14, 0.04), (0.08, 0.08, 0.07), 44, sub=1)]
+    else:
+        parts = [rock((0.0, 0.0, 0.10), (0.44, 0.38, 0.18), 51, rough=0.30),
+                 rock((-0.10, 0.08, 0.26), (0.20, 0.19, 0.13), 52),
+                 rock((0.34, -0.24, 0.05), (0.10, 0.10, 0.09), 53, sub=1)]
     cut_underground(parts)
-    box((0.20, 0.02, 0.21), (0.30, 0.22, 0.02), "rust", rot=(0.5, 0.3, 0.9))                # 구겨진 철판
-    for x, y, tilt, turn in ((-0.12, 0.10, 0.5, 0.3), (0.0, 0.18, 0.75, 2.2), (-0.2, 0.02, 0.3, 4.0)):
-        cyl((x, y, 0.26), 0.014, 0.34, "rust", rot=(tilt, 0, turn), verts=6)                 # 철근
-    render("rubble", n=1, ortho=2.15)        # 칸에 꽉 차게 조금 크게
+    render("rock_%d" % variant, n=1, ortho=2.15)   # 칸에 꽉 차게 조금 크게
 
 
 def woodpile():
@@ -336,8 +339,23 @@ def stove(lit):
     print("CHIMNEY", round((cx + cy) * 16), round(-16 + (cx - cy) * 8 - (H1 + 1.29) * 19.6))
 
 
-cave()
-rubble()
-woodpile()
-stove(True)
-stove(False)
+def carried(name):
+    """사람이 들고 나르는 짐: 통나무(log), 광석(ore), 물 양동이(bucket). 6~8px 로 줄여 쓴다."""
+    reset()
+    if name == "log":
+        cyl((0, 0, 0.08), 0.075, 0.34, "bark", rot=(math.radians(90), 0, math.radians(-45)), verts=8, cap="cut")
+    elif name == "ore":
+        rock((0.0, 0.0, 0.10), (0.13, 0.12, 0.11), 2, sub=1, mat="concrete")
+        rock((0.10, -0.06, 0.07), (0.08, 0.08, 0.07), 4, sub=1, mat="copper")
+        rock((-0.09, -0.05, 0.06), (0.07, 0.07, 0.06), 6, sub=1, mat="concrete")
+    else:
+        cyl((0, 0, 0.09), 0.10, 0.18, "steel", verts=10)
+        cyl((0, 0, 0.182), 0.082, 0.01, "water", verts=10)
+    render("carry_" + name, n=1)
+
+
+JOBS = {"cave": cave, "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
+        "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
+only = sys.argv[sys.argv.index("--") + 2:]          # 이름을 주면 그것만 다시 찍는다
+for job in (only or JOBS):
+    JOBS[job]()

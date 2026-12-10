@@ -47,6 +47,8 @@ const FACE_LEFT := 3
 const WORK_FPS := 6.0
 const WORK_SLOTS := 7  # 작업 4장 뒤에 숨 고르는 3칸
 const WORK_HIT_FRAME := 1
+const HAUL_SPEED := 15.0      # 짐 나르는 사람이 걷는 빠르기 (px/초)
+const WATER_SEARCH := 18      # 난로에서 이만큼 떨어진 칸까지 물가를 찾는다
 ## 임펙트(pixelfx): 장 수, 한 장 크기, 기준점
 const FX := {
 	"fx_spark": {"frames": 8, "size": Vector2(68, 40), "pivot": Vector2(22, 32), "fps": 15.0},
@@ -68,6 +70,8 @@ var _hovered := -1
 var _time := 0.0
 var _fx: Array[Dictionary] = []      # 지금 재생 중인 임펙트 {name, pos, start}
 var _hit_cycle := {}                 # 생존자 이름 → 마지막으로 임펙트를 낸 작업 회차
+var _haulers := {}                   # 일자리 없는 일꾼 이름 → 나르는 상태 {phase, pos, to, wait, carry, next, trip, dir}
+var _shore := {}                     # 난로 칸 → 가장 가까운 물가 (없으면 Vector2.INF)
 var _gather_seen := {}               # "tree"/"rock" → {id, pos}: 사라지면 그 자리에 먼지를 낸다
 
 var _back: Node2D
@@ -124,6 +128,7 @@ func _add_layer(draw_func: Callable) -> Node2D:
 
 func _process(delta: float) -> void:
 	_time += delta
+	_tick_haulers(delta)
 	# 밤에는 땅과 건물을 푸르스름하게 어둡게 한다 (글자와 비는 그대로)
 	var tint := Color.WHITE.lerp(Color(0.46, 0.52, 0.78), GameState.darkness())
 	_back.modulate = tint
@@ -241,6 +246,10 @@ func _building_tex(b: Dictionary) -> Texture2D:
 	var cell := Vector2i(b["x"], b["y"])
 	if type == "ruin":
 		return _tex("ruin_%d" % (1 + Defs.cell_hash(cell) % 2))
+	if type == "rock":
+		return _tex("rock_%d" % (Defs.cell_hash(cell) % 3))   # 바위는 자리마다 모양이 다르다
+	if type == "cave" and Defs.cell_hash(cell) % 2 == 1:
+		return _tex("cave_1")
 	if type == "tree" and Defs.cell_hash(cell) % 3 == 0:
 		return _tex("tree_dry")
 	if type == "campfire" and not GameState.fire_lit:
@@ -768,6 +777,8 @@ func _draw_building(id: int) -> void:
 		mod = Color(1.25, 1.2, 1.1)
 	var r := _sprite_rect(b)
 	_main.draw_texture(_building_tex(b), r.position, mod)
+	if type == "cave" and id == int(GameState.gather_targets.get("rock", -1)):
+		_draw_cave_work(_building_base(b))
 	if type == "campfire" and GameState.fire_lit:
 		var base := _building_base(b)
 		# 쇠살 문 사이로 일렁이는 불빛
@@ -783,6 +794,55 @@ func _draw_building(id: int) -> void:
 			var radius := 1.5 + t * 4.5
 			_main.draw_circle(puff, radius, Color(0.78, 0.78, 0.8, (1.0 - t) * 0.42 * mod.a))
 			_main.draw_circle(puff + Vector2(-1, -1), radius * 0.55, Color(0.92, 0.92, 0.94, (1.0 - t) * 0.3 * mod.a))
+
+
+## 광부가 굴 안에서 캐는 동안: 입구 안쪽에서 등불 빛이 일렁이고, 곡괭이가 닿을 때마다 불티와 광석이 반짝인다.
+func _draw_cave_work(base: Vector2) -> void:
+	var miners := 0
+	for s in GameState.survivors:
+		if not s.get("away", false) and GameState.acting_role(s) == "miner":
+			miners += 1
+	if miners == 0:
+		return
+	var mouth := Rect2(base + Vector2(-11, -25), Vector2(21, 12))   # 그림에서 굴이 뚫린 자리
+	var center := mouth.get_center() + Vector2(0, 1)
+	const GOLD := Color(1.0, 0.9, 0.38)
+	const PALE := Color(1.0, 0.98, 0.78)
+	for m in miners:
+		# 곡괭이가 닿는 박자마다: 빛덩이가 번쩍 → 가시 돋친 빛고리로 퍼짐 → 금 간 듯한 불티가 튀며 사라짐
+		var beat := _time * WORK_FPS / WORK_SLOTS + m * 0.37
+		var n := int(beat)
+		var phase := (beat - n) / 0.62
+		if phase >= 1.0:
+			continue
+		var seed := absi(hash(n * 31 + m * 7))
+		var at := center + Vector2(seed % 7 - 3, (seed / 7) % 5 - 2)
+		var turn := (seed % 628) / 100.0
+		if phase < 0.22:
+			var k := phase / 0.22
+			_main.draw_circle(at, 2.0 + 3.5 * k, Color(GOLD, 0.35))
+			_main.draw_circle(at, 1.2 + 2.2 * k, Color(PALE, 0.95))
+		if phase < 0.6:
+			var k := phase / 0.6
+			var radius := 2.5 + 4.5 * k
+			var fade := 1.0 - k
+			_main.draw_arc(at, radius, turn, turn + TAU * (1.0 - 0.25 * k), 14, Color(GOLD, 0.25 * fade), 2.5)   # 번지는 빛
+			_main.draw_arc(at, radius, turn, turn + TAU * (1.0 - 0.25 * k), 14, Color(PALE, fade), 1.0)
+			for i in 3:   # 빛고리에서 뻗는 가시
+				var dir := Vector2.from_angle(turn + i * TAU / 3.0 + 0.4)
+				_main.draw_line(at + dir * radius, at + dir * (radius + 4.0 * (1.0 - k * 0.5)), Color(PALE, fade), 1.0)
+		if phase > 0.18:
+			var k := (phase - 0.18) / 0.82
+			var fade := 1.0 - k
+			for i in 6:   # 튀는 불티: 한 번 꺾인 짧은 선
+				var h := absi(hash(seed + i * 13))
+				var dir := Vector2.from_angle(turn + i * TAU / 6.0 + (h % 60) / 100.0)
+				var reach := 4.0 + (h % 5) + 7.0 * k
+				var a0 := at + dir * (reach - 2.5)
+				var a1 := at + dir * reach + dir.orthogonal() * ((h / 9) % 3 - 1)
+				_main.draw_line(a0, a1, Color(GOLD, fade), 1.0)
+				if i % 2 == 0:
+					_main.draw_line(a1, a1 + dir.rotated(0.7) * 2.0, Color(GOLD, fade * 0.8), 1.0)
 
 
 ## 비: 보이는 땅 위에만 빗줄기를 긋는다 (투명한 바깥까지 긋으면 바탕화면에 비가 오는 것처럼 보인다).
@@ -843,6 +903,99 @@ func _draw_placement() -> void:
 
 # --- 생존자 ----------------------------------------------------------------
 
+## 나를 것이 있는 곳들: 나무꾼이 베는 나무, 광부가 캐는 곳, 가장 가까운 물가
+func _haul_targets(home: Vector2) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var roles := {}
+	for s in GameState.survivors:
+		if not s.get("away", false):
+			roles[GameState.acting_role(s)] = true
+	for pair: Array in [["lumberjack", "tree", "log"], ["miner", "rock", "ore"]]:
+		var id := int(GameState.gather_targets.get(pair[1], -1))
+		if roles.has(pair[0]) and id >= 0 and GameState.buildings.has(id):
+			out.append({"pos": _gather_point(id) + Vector2(0, 7), "carry": pair[2]})
+	var shore := _nearest_shore(home)
+	if shore != Vector2.INF:
+		out.append({"pos": shore, "carry": "bucket"})
+	return out
+
+
+## 난로에서 가장 가까운 물가(물 칸과 맞닿은 땅 칸에서 물 쪽으로 조금 나간 자리)
+func _nearest_shore(home: Vector2) -> Vector2:
+	var c := cell_at(home)
+	if _shore.has(c):
+		return _shore[c]
+	var best := Vector2.INF
+	var best_d := INF
+	for dx in range(-WATER_SEARCH, WATER_SEARCH + 1):
+		for dy in range(-WATER_SEARCH, WATER_SEARCH + 1):
+			var cell := c + Vector2i(dx, dy)
+			if Defs.is_water(cell):
+				continue
+			for nb: Vector2i in NEIGHBORS:
+				if not Defs.is_water(cell + nb):
+					continue
+				var p := cell_center(cell).lerp(cell_center(cell + nb), 0.35)
+				var d := p.distance_squared_to(home)
+				if d < best_d:
+					best_d = d
+					best = p
+	_shore[c] = best
+	return best
+
+
+## 일자리 없는 일꾼을 움직인다: 난로 옆 → 나를 것이 있는 곳 → 짐을 들고 난로 옆으로.
+func _tick_haulers(delta: float) -> void:
+	if not GameState.buildings.has(0):
+		return
+	var home := _building_base(GameState.buildings[0]) - Vector2(0, Defs.TILE_H)
+	var here := {}
+	var k := 0
+	for s in GameState.survivors:
+		if s.get("away", false) or GameState.acting_role(s) != "worker" or GameState.buildings.has(s["job"]):
+			continue
+		var who: String = s["name"]
+		here[who] = true
+		var slot := home + Vector2(-22.0 + k * 10.0, 12.0 + (k % 2) * 5.0)   # 난로 앞에 짐을 내려놓는 자리
+		k += 1
+		if not _haulers.has(who):
+			_haulers[who] = {"phase": 0, "pos": slot, "to": slot, "wait": 0.4 + k * 0.9, "carry": "", "next": "", "trip": k, "dir": Vector2.DOWN}
+		var h: Dictionary = _haulers[who]
+		if h["wait"] > 0.0:
+			h["wait"] -= delta
+			continue
+		var gap: Vector2 = h["to"] - h["pos"]
+		var step := HAUL_SPEED * delta
+		if gap.length() > step:
+			h["dir"] = gap.normalized()
+			h["pos"] += h["dir"] * step
+			continue
+		h["pos"] = h["to"]
+		match int(h["phase"]):
+			0:  # 난로 옆: 다음에 갈 곳을 고른다
+				var targets := _haul_targets(home)
+				if targets.is_empty():
+					h["wait"] = 2.0
+					continue
+				var t: Dictionary = targets[int(h["trip"]) % targets.size()]
+				h["trip"] = int(h["trip"]) + 1
+				h["to"] = t["pos"] + Vector2((int(h["trip"]) % 3 - 1) * 5.0, 0)
+				h["next"] = t["carry"]
+				h["phase"] = 1
+			1:  # 도착: 짐을 들고 돌아간다
+				h["carry"] = h["next"]
+				h["wait"] = 0.9
+				h["to"] = slot
+				h["phase"] = 2
+			2:  # 난로 옆에 내려놓는다
+				h["carry"] = ""
+				h["wait"] = 0.7
+				h["phase"] = 0
+	for who: String in _haulers.keys():
+		if not here.has(who):
+			_haulers.erase(who)
+
+
 ## 나무·잔해의 밑동이 있는 점
 func _gather_point(id: int) -> Vector2:
 	var b: Dictionary = GameState.buildings[id]
@@ -899,6 +1052,18 @@ func _survivor_spots() -> Array[Dictionary]:
 		per_building[job] = k + 1
 		var hs := absi(String(s["name"]).hash())
 		var spot := {"name": s["name"], "hash": hs, "role": role, "anim": "idle", "face": FACE_FRONT}
+		if _haulers.has(s["name"]):
+			# 일자리 없는 일꾼: 나무꾼·광부가 모은 것과 물을 난로 옆으로 나른다
+			var h: Dictionary = _haulers[s["name"]]
+			var walking: bool = h["wait"] <= 0.0 and h["pos"] != h["to"]
+			spot["pos"] = h["pos"]
+			spot["anim"] = "walk" if walking else "idle"
+			spot["face"] = _face_of(h["dir"]) if walking else FACE_FRONT
+			spot["carry"] = h["carry"]
+			out.append(spot)
+			continue
+		if job != 0 and role == "miner" and not GameState.is_helping(s) and GameState.buildings[job]["type"] == "cave":
+			continue  # 굴 안에 들어가 캐는 중이라 보이지 않는다 (입구가 반짝인다 → _draw_cave_work)
 		if job != 0 and (role == "lumberjack" or role == "miner") and not GameState.is_helping(s):
 			# 밑동 왼쪽(둘째 사람은 오른쪽)에 서서 그쪽을 보고 친다
 			var at := _gather_point(job)
@@ -973,4 +1138,16 @@ func _draw_survivor(s: Dictionary) -> void:
 	var src := Rect2(frame * PERSON_SIZE.x, int(s["face"]) * PERSON_SIZE.y, PERSON_SIZE.x, PERSON_SIZE.y)
 	var size := PERSON_SIZE * PERSON_SCALE
 	pos = (pos / PERSON_SCALE).round() * PERSON_SCALE  # 사람 픽셀 격자에 맞춘다
+	var carry: String = s.get("carry", "")
+	var load_tex: Texture2D = _tex("carry_" + carry) if carry != "" else null
+	# 짐은 가슴 앞에 든다. 뒤돌아 걸을 때는 몸에 가려지도록 먼저 그린다.
+	var side := 4.0 if s["face"] == FACE_RIGHT else (-4.0 if s["face"] == FACE_LEFT else 0.0)
+	var bob := float(frame % 2) if s["anim"] == "walk" else 0.0
+	var load_pos := Vector2.ZERO
+	if load_tex != null:
+		load_pos = (pos + Vector2(side, -7.0 - bob) - Vector2(load_tex.get_size()) * 0.5).round()
+		if s["face"] == FACE_BACK:
+			_main.draw_texture(load_tex, load_pos + Vector2(0, -2))
 	_main.draw_texture_rect_region(tex, Rect2(pos - PERSON_FEET * PERSON_SCALE, size), src)
+	if load_tex != null and s["face"] != FACE_BACK:
+		_main.draw_texture(load_tex, load_pos)

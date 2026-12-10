@@ -350,7 +350,7 @@ func activity_of(s: Dictionary) -> String:
 			return "나무 베는 중" if gather_targets.get("tree", -1) >= 0 else "숲 가장자리에서 나무 베는 중 (느림)"
 		"miner":
 			if mining_cave():
-				return "동굴에서 광물 캐는 중"
+				return "동굴 안에서 광물 캐는 중"
 			return "잔해 깨는 중" if gather_targets.get("rock", -1) >= 0 else "숲 가장자리에서 잔해 찾는 중 (느림)"
 		"scout":
 			return "마을에서 대기 중"

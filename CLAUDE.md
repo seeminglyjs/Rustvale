@@ -6,6 +6,8 @@
   `tools/build_sprites.py` 의 `from_render` / `prop_sprite` 로 픽셀 그림으로 줄여 쓴다. 렌더는 `assets/source/own/` 에 둔다.
   - 블렌더 실행: `"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/blender_props.py -- assets/source/own`
   - **작업 PC 에 블렌더가 없으면 설치를 제안한다.** (말없이 손으로 그리는 방식으로 돌아가지 않는다.)
+  - 한 가지만 다시 찍으려면 뒤에 이름을 붙인다: `... -- assets/source/own rock_0 cave_1`
+  - 같은 물건이 여러 번 놓이는 것(바위, 동굴 등)은 모양을 두세 가지 만들어 자리마다 섞는다.
   - 예외: 사람 캐릭터는 블렌더로 줄이면 뭉개져서 지금의 픽셀 캐릭터를 쓴다 (2026-12 시험 결과).
 - **질감 점검은 항상 한다.** 그림을 만들거나 고친 뒤에는 매번
   1. 4배 이상 확대해서 돌·나무·쇠 같은 재질의 결이 살아 있는지, 밋밋하거나 뭉개지지 않았는지 보고,
