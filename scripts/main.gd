@@ -610,7 +610,18 @@ func _build_card(type: String) -> Button:
 	v.alignment = BoxContainer.ALIGNMENT_END
 	card.add_child(v)
 	var icon := TextureRect.new()
-	icon.texture = _village.building_texture(type, 1)
+	# 그림의 빈 둘레를 잘라 내고 보여 준다 (벽처럼 틀에 비해 작은 그림이 메뉴에서 콩알만 해지지 않게)
+	var full: Texture2D = _village.building_texture(type, 1)
+	if full == null and Defs.BUILDINGS[type].get("flat", false):
+		full = load("res://assets/sprites/tile_path.png")   # 땅에 까는 것은 건물 그림이 없다: 바닥 타일을 보여 준다
+	var used := full.get_image().get_used_rect() if full != null else Rect2i()
+	if used.has_area():
+		var cut := AtlasTexture.new()
+		cut.atlas = full
+		cut.region = Rect2(used)
+		icon.texture = cut
+	else:
+		icon.texture = full
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.custom_minimum_size = Vector2(0, 46)
