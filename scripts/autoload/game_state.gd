@@ -1372,11 +1372,15 @@ func _finish_expedition(e: Dictionary) -> void:
 			if randf() < float(def["gear"][id]):
 				gear[id] = gear_count(id) + 1
 				found.append(id)
+	var hurt: Array = []
 	for s in survivors:
 		if members.has(s["name"]):
 			s["away"] = false
 			_hurt(s, Defs.EXPEDITION_WEAR)   # 원정은 고되다
-	reports.append({"dest": e["dest"], "members": members, "loot": loot, "gear": found, "poor": poor, "minerals": rare})
+			if randf() < Defs.RISK_INJURY_CHANCE[int(def["risk"])] * (2.0 if poor else 1.0):
+				_hurt(s, Defs.EXPEDITION_INJURY)   # 위험한 곳일수록 다쳐서 돌아온다
+				hurt.append(s["name"])
+	reports.append({"dest": e["dest"], "members": members, "loot": loot, "gear": found, "poor": poor, "minerals": rare, "hurt": hurt})
 	assign_jobs()
 	_notice("%s 원정대가 돌아왔습니다." % def["name"])
 

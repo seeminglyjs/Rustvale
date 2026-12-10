@@ -796,6 +796,8 @@ func _open_expedition_panel() -> void:
 				", ".join(PackedStringArray(r["members"])), " · ".join(got)]
 		if r["poor"]:
 			text += "\n험한 꼴을 당해 대부분 두고 왔습니다."
+		if not (r.get("hurt", []) as Array).is_empty():
+			text += "\n다쳐서 돌아옴: %s" % ", ".join(PackedStringArray(r["hurt"]))
 		box.add_child(_label(text, COL_BAD if r["poor"] else COL_GOOD))
 		box.add_child(_panel_button("확인", GameState.dismiss_report.bind(i)))
 
@@ -863,8 +865,9 @@ func _refresh_expedition_panel() -> void:
 		var def: Dictionary = Defs.EXPEDITIONS[dest]
 		var b: Button = buttons[dest]
 		var why := gs.expedition_blocker(dest, _party_size)
-		var text := "%s  [%s]\n%s · 위험 %s · %s" % [def["name"], Defs.EXPEDITION_KINDS[def["kind"]],
+		var text := "%s  [%s]\n%s · 위험 %s (다칠 확률 %d%%) · %s" % [def["name"], Defs.EXPEDITION_KINDS[def["kind"]],
 				Defs.format_minutes(gs.expedition_seconds(dest, _party_size)), Defs.RISK_NAMES[int(def["risk"])],
+				int(round(Defs.RISK_INJURY_CHANCE[int(def["risk"])] * 100.0)),
 				Defs.format_cost(gs.expedition_supplies(dest, _party_size))]
 		if why != "":
 			text += "\n— %s" % why
