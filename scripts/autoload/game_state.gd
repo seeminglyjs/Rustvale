@@ -239,7 +239,18 @@ func can_place(type: String, cell: Vector2i, ignore_id := -1, allow_clear := tru
 		for dy in n:
 			if not cell_free(cell + Vector2i(dx, dy), ignore_id, allow_clear):
 				return false
+	if Defs.BUILDINGS[type].get("needs_shore", false) and not _touches_water(cell, n):
+		return false
 	return true
+
+
+## cell 에서 시작하는 n x n 자리가 물 칸과 변으로 맞닿았는지
+func _touches_water(cell: Vector2i, n: int) -> bool:
+	for i in n:
+		for edge: Vector2i in [Vector2i(i, -1), Vector2i(i, n), Vector2i(-1, i), Vector2i(n, i)]:
+			if Defs.is_water(cell + edge):
+				return true
+	return false
 
 
 ## 건물을 놓을 자리에 있던 나무·잔해 더미를 치우고 거기서 나온 자원을 더한다.

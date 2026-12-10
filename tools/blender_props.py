@@ -120,6 +120,7 @@ def M(name):
             "rust": lambda: material("rust", noisy((0.10, 0.035, 0.015), (0.25, 0.10, 0.04), 12.0)),
             "steel": lambda: material("steel", flat((0.45, 0.47, 0.5, 1))),
             "water": lambda: material("water", flat((0.10, 0.30, 0.42, 1))),
+            "fish": lambda: material("fish", noisy((0.30, 0.36, 0.40), (0.62, 0.68, 0.70), 20.0, spec=0.6, rough=0.4)),
             "gold": lambda: material("gold", flat((0.70, 0.46, 0.08, 1), 0.08)),
             "copper": lambda: material("copper", flat((0.55, 0.22, 0.08, 1))),
         }[name]()
@@ -452,7 +453,30 @@ def herb_garden():
     render("herb_garden", ortho=2.36)
 
 
-JOBS = {"cave": cave, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
+def fishing_spot():
+    """낚시터(2x2 칸): 말뚝 위에 깐 널마루, 생선을 널어 말리는 대, 기대 세운 낚싯대, 양동이와 통발."""
+    reset()
+    for i in range(7):                                                  # 널마루: 삭은 널과 덜 삭은 널이 섞인다
+        y = -0.66 + i * 0.22
+        box((0, y, 0.16), (1.50 + (i * 5 % 3) * 0.04, 0.20, 0.05), "wood" if i % 3 else "oldwood")
+    for x in (-0.68, 0.68):
+        for y in (-0.66, 0.66):
+            cyl((x, y, 0.12), 0.06, 0.30, "bark", verts=8, cap="cut")   # 말뚝
+    for x in (-0.62, 0.30):                                             # 말림대
+        box((x, 0.58, 0.55), (0.055, 0.055, 0.78), "bark")
+    box((-0.16, 0.58, 0.92), (1.04, 0.045, 0.045), "bark")
+    for i in range(5):                                                  # 널어 말리는 생선
+        x = -0.52 + i * 0.18
+        rock((x, 0.58, 0.76 - (i % 2) * 0.03), (0.06, 0.035, 0.15), 90 + i, sub=1, rough=0.15, mat="fish")
+    box((0.58, 0.30, 0.62), (0.03, 0.03, 1.30), "wood", rot=(0.0, 0.42, 0.5))   # 기대 세운 낚싯대
+    cyl((0.42, -0.36, 0.30), 0.13, 0.22, "steel", verts=10, cap="water")        # 물 담긴 양동이
+    cyl((-0.42, -0.30, 0.30), 0.16, 0.24, "dried", verts=9, cap="dark")         # 통발
+    rock((-0.02, -0.46, 0.22), (0.10, 0.045, 0.03), 97, sub=1, rough=0.15, mat="fish")   # 갓 잡은 생선
+    rock((0.06, -0.26, 0.22), (0.09, 0.04, 0.03), 98, sub=1, rough=0.15, mat="fish")
+    render("fishing_spot", ortho=2.36)
+
+
+JOBS = {"cave": cave, "fishing_spot": fishing_spot, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
         "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
 only = sys.argv[sys.argv.index("--") + 2:]          # 이름을 주면 그것만 다시 찍는다
 for job in (only or JOBS):

@@ -646,6 +646,15 @@ def build_herb_garden():
     save(Image.merge("RGBA", (*rgb.split(), alpha)), "herb_garden")
 
 
+def build_fishing_spot():
+    """낚시터(2x2 칸): 블렌더 렌더. 둘레와 어울리게 채도를 낮춘다."""
+    from PIL import ImageEnhance
+    top = prop_sprite("fishing_spot", colors=16, contrast=1.2)
+    alpha = top.getchannel("A")
+    rgb = ImageEnhance.Brightness(ImageEnhance.Color(top.convert("RGB")).enhance(0.8)).enhance(0.95)
+    save(Image.merge("RGBA", (*rgb.split(), alpha)), "fishing_spot")
+
+
 def build_bridge():
     """강 위의 다리 두 가지(무너진 것, 고친 것). 768px 렌더라 96px 폭으로 줄어든다.
     강 한가운데(렌더의 (48, 54))가 그림 맨 아래에서 8px 위에 오도록 자른다 — 다리가 놓인 칸의 가운데."""
@@ -1328,6 +1337,7 @@ def main():
     build_cave()
     build_bridge()
     build_herb_garden()
+    build_fishing_spot()
     for item in ("log", "ore", "bucket"):          # 사람이 들고 나르는 짐
         cut = from_render("carry_" + item, colors=6, sharpen=60)
         cut = cut.crop(cut.getbbox())
