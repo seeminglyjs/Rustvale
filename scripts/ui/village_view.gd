@@ -935,7 +935,7 @@ func _haul_targets(home: Vector2) -> Array[Dictionary]:
 		if roles.has(pair[0]) and id >= 0 and GameState.buildings.has(id):
 			out.append({"pos": _gather_point(id) + Vector2(0, 7), "carry": pair[2]})
 	var shore := _nearest_shore(home)
-	if shore != Vector2.INF:
+	if shore != Vector2.INF and GameState.stock_days("water") < GameState.STOCK_DAYS:   # 물이 넉넉하면 길으러 가지 않는다
 		out.append({"pos": shore, "carry": "bucket"})
 	return out
 
