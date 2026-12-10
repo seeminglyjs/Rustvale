@@ -97,11 +97,11 @@ static func upgrade_cost(id: String, level: int) -> Dictionary:
 ## 사람마다 직업이 하나 있다. 언제든 바꿀 수 있지만 경험치는 직업별로 따로 쌓인다
 ## (다른 직업으로 갔다가 돌아오면 예전 경험치를 이어서 쓴다).
 const ROLES := {
-	"worker": {"name": "일꾼", "desc": "건물에서 일하고, 남는 손은 연못에서 물을 긷고 나무꾼·광부의 물자를 나른다.",
+	"worker": {"name": "일꾼", "desc": "건물에서 일하고, 남는 손은 연못에서 물을 긷고 나무꾼·광부의 물자를 나른다. 물이 모자라는데 비가 안 오면 알아서 물을 길으러 간다.",
 		"perk": "숙련 단계마다 일 능률 +10%"},
 	"lumberjack": {"name": "나무꾼", "desc": "마을 땅의 나무를 베어 목재를 모은다. 나무가 사라진 자리는 빈 땅이 된다.",
 		"perk": "숙련 단계마다 나무 한 그루에서 목재 +2"},
-	"miner": {"name": "광부", "desc": "잔해 더미를 깨서 고철을 모은다.",
+	"miner": {"name": "광부", "desc": "마을 땅에 동굴이 있으면 동굴에서 희귀 광물을 캐고, 없으면 잔해 더미를 깨서 고철을 모은다.",
 		"perk": "숙련 단계마다 희귀 광물을 얻을 확률 +10%"},
 	"scout": {"name": "원정대", "desc": "원정을 나간다. 원정대만 마을 밖으로 나갈 수 있다.",
 		"perk": "숙련 단계마다 원정에서 희귀 광물을 찾을 확률 +10%"},
@@ -118,11 +118,16 @@ const WOOD_PER_LEVEL := 2
 const MINE_SECONDS := 60.0
 const SCRAP_PER_ROCK := 8
 const ORE_CHANCE_PER_LEVEL := 0.1
+## 동굴에서 한 번 캘 때(MINE_SECONDS) 나오는 고철과 희귀 광물을 찾을 기본 확률. 동굴은 캐도 없어지지 않는다.
+const SCRAP_PER_CAVE := 3
+const CAVE_ORE_CHANCE := 0.2
 ## 마을 땅에 벨 나무나 깰 잔해가 없으면 숲 가장자리까지 나간다: 이만큼 느려지고, 땅은 비워지지 않는다.
 const EDGE_SPEED := 0.5
 ## 건물 일자리가 없는 일꾼: 물자를 날라 나무꾼·광부의 속도를 올리고(1명당, 2명까지), 땅에 연못이 있으면 물을 긷는다(초당).
 const HAUL_BONUS := 0.25
 const HAUL_MAX := 2
+## 일손이 모자라 다른 직업이 일꾼 일을 도울 때의 능률 (일꾼 1단계 = 1.0)
+const HELP_SKILL := 0.8
 const FETCH_WATER := 0.08
 const SCOUT_RARE_PER_LEVEL := 0.1
 
@@ -259,6 +264,17 @@ static func is_water(cell: Vector2i) -> bool:
 	return _water_cache[cell]
 
 
+## 동굴 입구(2x2)가 놓이는 칸. 폐건물과 같은 4칸 간격 자리 가운데 다른 것들이다.
+static func _is_cave_anchor(cell: Vector2i) -> bool:
+	if posmod(cell.x, 4) != 0 or posmod(cell.y, 4) != 0 or cell_hash(cell) % 6 != 1:
+		return false
+	for dx in 3:
+		for dy in 3:
+			if is_water(cell + Vector2i(dx, dy)):
+				return false
+	return true
+
+
 static func _is_ruin_anchor(cell: Vector2i) -> bool:
 	if posmod(cell.x, 4) != 0 or posmod(cell.y, 4) != 0 or cell_hash(cell) % 6 != 0:
 		return false
@@ -276,10 +292,12 @@ static func wild_object(cell: Vector2i) -> String:
 		return ""
 	if _is_ruin_anchor(cell):
 		return "ruin"
+	if _is_cave_anchor(cell):
+		return "cave"
 	# 폐건물이 차지하는 칸과 그 둘레 한 칸은 비운다
 	var ax := floori(cell.x / 4.0) * 4
 	var ay := floori(cell.y / 4.0) * 4
-	if _is_ruin_anchor(Vector2i(ax, ay)) and cell.x - ax < 3 and cell.y - ay < 3:
+	if (_is_ruin_anchor(Vector2i(ax, ay)) or _is_cave_anchor(Vector2i(ax, ay))) and cell.x - ax < 3 and cell.y - ay < 3:
 		return ""
 	var r := cell_hash(cell) % 100
 	if r < 34:
@@ -421,6 +439,17 @@ const BUILDINGS := {
 			{"into": "shelter", "cost": {"scrap": 20, "wood": 10}},
 			{"into": "scrapyard", "cost": {"scrap": 12, "wood": 5}},
 		],
+	},
+	"cave": {
+		"name": "동굴",
+		"desc": "광맥이 드러난 굴. 광부가 들어가 희귀 광물을 캔다. 캐도 없어지지 않고, 치울 수도 없다.",
+		"buildable": false,
+		"size": 2,
+		"cost": {},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 0,
+		"permanent": true,
 	},
 	"rock": {
 		"name": "잔해 더미",

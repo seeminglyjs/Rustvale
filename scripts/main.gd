@@ -640,7 +640,7 @@ func _open_building_panel(id: int) -> void:
 	if def.get("buildable", false) or id == 0:
 		box.add_child(_panel_button("옮기기", func() -> void:
 			_village.begin_placement(GameState.buildings[_panel_building]["type"], _panel_building)))
-	if id != 0:
+	if id != 0 and not def.get("permanent", false):
 		var gain := Defs.salvage(type)
 		var text: String = def.get("remove_label", "철거")
 		if not gain.is_empty():
@@ -692,6 +692,13 @@ func _refresh_building_panel() -> void:
 		lines.append("연료 소모 %.1f/분" % (gs.fire_fuel() * 60.0))
 		lines.append("주변 수색: 고철 %.1f/분" % (Defs.CAMPFIRE_SCRAP_PER_LEVEL * level * gs.efficiency * 60.0))
 		lines.append(("통나무를 그대로 태우는 중 (목재가 두 배로 듦)" if gs.burning_wood else "불이 타는 중") if gs.fire_lit else "불이 꺼짐 — 생산 효율 절반")
+	if type == "cave":
+		var miners: PackedStringArray = []
+		for s in gs.survivors:
+			if gs.role_of(s) == "miner" and not s["away"]:
+				miners.append("%s %d%%" % [s["name"], int(round(gs.ore_chance(s, true) * 100.0))])
+		lines.append("한 번 캘 때(%d초) 광물을 찾을 확률" % int(Defs.MINE_SECONDS))
+		lines.append(", ".join(miners) if not miners.is_empty() else "광부가 없습니다. 생존자 메뉴에서 광부로 바꾸세요.")
 	var cap := Defs.capacity(type, level)
 	if cap > 0:
 		lines.append("수용 %d명" % cap)

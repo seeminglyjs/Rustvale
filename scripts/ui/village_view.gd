@@ -775,7 +775,7 @@ func _draw_building(id: int) -> void:
 		_main.draw_circle(base - Vector2(0, 22), 30.0 + flick * 2.0, Color(1.0, 0.62, 0.25, 0.08))
 		_main.draw_rect(Rect2(base + Vector2(-4, -27), Vector2(8, 6)), Color(1.0, 0.85, 0.4, 0.25 * flick))
 		# 굴뚝 연기: 올라가며 퍼지고 옅어진다
-		var chimney := base + Vector2(9, -58)
+		var chimney := base + Vector2(6, -59)
 		for i in SMOKE_PUFFS:
 			var t := fposmod(_time * 0.22 + float(i) / SMOKE_PUFFS, 1.0)
 			var drift := Vector2(sin(t * 5.0 + i * 1.9) * 2.5 + t * 9.0, -t * 34.0)
@@ -846,6 +846,8 @@ func _draw_placement() -> void:
 ## 나무·잔해의 밑동이 있는 점
 func _gather_point(id: int) -> Vector2:
 	var b: Dictionary = GameState.buildings[id]
+	if b["type"] == "cave":
+		return _building_base(b) - Vector2(0, 2)  # 굴 입구 앞
 	return _building_base(b) - Vector2(0, Defs.building_size(b["type"]) * HALF_H)
 
 
@@ -897,7 +899,7 @@ func _survivor_spots() -> Array[Dictionary]:
 		per_building[job] = k + 1
 		var hs := absi(String(s["name"]).hash())
 		var spot := {"name": s["name"], "hash": hs, "role": role, "anim": "idle", "face": FACE_FRONT}
-		if job != 0 and (role == "lumberjack" or role == "miner"):
+		if job != 0 and (role == "lumberjack" or role == "miner") and not GameState.is_helping(s):
 			# 밑동 왼쪽(둘째 사람은 오른쪽)에 서서 그쪽을 보고 친다
 			var at := _gather_point(job)
 			var left := k % 2 == 0
