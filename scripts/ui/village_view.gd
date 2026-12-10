@@ -830,8 +830,58 @@ func _draw_river_flow() -> void:
 		_main.draw_line(a.round(), b.round(), col, 1.0)
 
 
+const SPLASH_BLOCK := Vector2(30, 15)   # 이만한 땅마다 빗방울 하나가 번갈아 떨어진다
+const SPLASH_SECONDS := 0.5
+
+
+## 비 오는 날 땅과 물에 떨어지는 빗방울. 물에서는 동그란 물결이 퍼지고, 땅에서는 물방울이 튄다.
+## 자리는 땅에 붙어 있어서(땅을 토막으로 나눠 토막마다 하나) 화면을 끌어도 따라 움직이지 않는다.
+func _draw_rain_splashes() -> void:
+	var view := Rect2((-_main.position) / _zoom, size / _zoom).intersection(_content_world_rect().grow(-3.0 * HALF_W))
+	if not view.has_area():
+		return
+	var level := GameState.campfire_level()
+	var bx0 := floori(view.position.x / SPLASH_BLOCK.x)
+	var by0 := floori(view.position.y / SPLASH_BLOCK.y)
+	for bx in range(bx0, floori(view.end.x / SPLASH_BLOCK.x) + 1):
+		for by in range(by0, floori(view.end.y / SPLASH_BLOCK.y) + 1):
+			var h := Defs.cell_hash(Vector2i(bx * 3 + 811, by * 5 - 97))
+			var period := 0.8 + float(h % 70) / 100.0
+			var clock := _time + float((h >> 7) % 1000) / 1000.0 * period
+			var t := fposmod(clock, period) / SPLASH_SECONDS
+			if t >= 1.0:
+				continue
+			var h2 := Defs.cell_hash(Vector2i(bx * 7 + floori(clock / period) * 13, by * 11 + 5))   # 떨어질 때마다 자리가 바뀐다
+			var at := (Vector2(bx, by) + Vector2(float(h2 % 97) / 97.0, float((h2 >> 8) % 89) / 89.0)) * SPLASH_BLOCK
+			if not view.has_point(at):
+				continue
+			var p := Vector2((at.x / HALF_W + at.y / HALF_H) * 0.5, (at.y / HALF_H - at.x / HALF_W) * 0.5)
+			var wild := Defs.wild_distance(Vector2i(p.floor()), level)
+			if wild > Defs.WILD_RANGE:
+				continue
+			var shade: Color = (_wild_color(wild) if wild > 0.0 else Color.WHITE)
+			var depth := Defs.water_depth(p)
+			at = at.round()
+			if depth > 0.25:
+				# 물: 납작한 동그라미가 퍼지며 옅어진다 (두 겹)
+				_main.draw_set_transform(at, 0.0, Vector2(1.0, 0.5))
+				_main.draw_arc(Vector2.ZERO, 1.0 + t * 6.0, 0.0, TAU, 14, Color(0.84, 0.95, 1.0, 0.85 * (1.0 - t)) * shade, 1.0)
+				if t > 0.35:
+					_main.draw_arc(Vector2.ZERO, 0.5 + (t - 0.35) * 4.0, 0.0, TAU, 10, Color(0.84, 0.95, 1.0, 0.6 * (1.0 - t)) * shade, 1.0)
+				_main.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			elif depth < -0.1:
+				# 땅: 떨어진 자리에 점 하나, 좌우로 작은 물방울이 튀어 올랐다 떨어진다
+				var col := Color(0.82, 0.92, 1.0, 0.8 * (1.0 - t * t)) * shade
+				var hop := sin(t * PI) * 3.0
+				_main.draw_rect(Rect2(at + Vector2(-1, 0), Vector2(2, 1)), col)
+				_main.draw_rect(Rect2((at + Vector2(-1.0 - t * 3.0, -hop)).round(), Vector2.ONE), col)
+				_main.draw_rect(Rect2((at + Vector2(1.0 + t * 3.0, -hop)).round(), Vector2.ONE), col)
+
+
 func _draw_main() -> void:
 	_draw_river_flow()
+	if GameState.is_raining():
+		_draw_rain_splashes()
 	# 화면 아래쪽에 있는 것이 위에 그려지도록 기준 y 순서로 그린다.
 	# 건물·생존자를 정렬한 뒤, 이미 정렬돼 있는 가장자리 숲과 번갈아 가며 그린다.
 	var items: Array[Dictionary] = []
