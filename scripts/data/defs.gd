@@ -603,6 +603,10 @@ const RISK_NAMES: Array[String] = ["", "낮음", "보통", "높음"]
 ## 위험도별로 "험한 꼴을 당해 대부분 두고 돌아올" 확률과 그때 가져오는 비율
 const RISK_POOR_CHANCE: Array[float] = [0.0, 0.08, 0.18, 0.3]
 const POOR_LOOT_RATIO := 0.4
+## 위험도별로 원정대 한 사람이 다쳐서 돌아올 확률과, 다쳤을 때 깎이는 건강 (원정의 고됨 EXPEDITION_WEAR 에 더해서).
+## 죽지는 않는다. 허탕을 친 원정에서는 다칠 확률이 두 배다.
+const RISK_INJURY_CHANCE: Array[float] = [0.0, 0.05, 0.15, 0.3]
+const EXPEDITION_INJURY := 30.0
 const EXPEDITION_MAX_PARTY := 3
 
 ## minutes: 걸리는 시간(실제 분). level: 필요한 마을 등급. supplies: 1명이 들고 나가는 물자.
