@@ -68,6 +68,9 @@ const COL_OUTLINE := Color(0.08, 0.06, 0.05)
 var _textures := {}
 var _hovered := -1
 var _time := 0.0
+var _hit_time := {}                  # 건물 id → 마지막으로 연장에 맞은 때
+var _work_on := {}                   # 건물 id → { left: 일하는 사람이 왼쪽에 섰는지, p: 얼마나 베었는지(0~1) }
+const HIT_SHAKE := 0.22
 var _fx: Array[Dictionary] = []      # 지금 재생 중인 임펙트 {name, pos, start}
 var _hit_cycle := {}                 # 생존자 이름 → 마지막으로 임펙트를 낸 작업 회차
 var _haulers := {}                   # 일자리 없는 일꾼 이름 → 나르는 상태 {phase, pos, to, wait, carry, next, trip, dir}
@@ -857,7 +860,23 @@ func _draw_building(id: int) -> void:
 		var wild := Defs.wild_distance(Vector2i(b["x"], b["y"]), GameState.campfire_level())
 		if wild > 0.0:
 			mod *= _wild_color(wild)
-	_main.draw_texture(_building_tex(b), r.position, mod)
+	var jolt := Vector2.ZERO
+	if _hit_time.has(id):   # 방금 도끼·곡괭이에 맞았다: 잠깐 떨린다
+		var dt := _time - float(_hit_time[id])
+		if dt < HIT_SHAKE:
+			jolt.x = roundf(sin(dt * 75.0) * 1.6 * (1.0 - dt / HIT_SHAKE))
+	_main.draw_texture(_building_tex(b), r.position + jolt, mod)
+	if type == "tree" and _work_on.has(id):
+		# 도끼 자국: 베어 갈수록 밑동 옆구리에 밝은 속살이 깊게 파인다
+		var w: Dictionary = _work_on[id]
+		var side := -1.0 if w["left"] else 1.0
+		var deep := 1.0 + floorf(float(w["p"]) * 3.0)
+		var at := _gather_point(id) + jolt + Vector2(side * 3.0, -5.0)
+		var cut := Rect2(at, Vector2(deep, 2))   # 선 쪽에서 안쪽으로 파 들어간다
+		if side > 0.0:
+			cut.position.x -= deep - 1.0
+		_main.draw_rect(cut, Color8(222, 190, 132))
+		_main.draw_rect(Rect2(cut.position + Vector2(0, 2), Vector2(deep, 1)), Color8(60, 38, 24))
 	if type == "cave" and id == int(GameState.gather_targets.get("rock", -1)):
 		_draw_cave_work(_building_base(b))
 	if type == "campfire" and GameState.fire_lit:
@@ -1222,6 +1241,7 @@ func _draw_chips(f: Dictionary) -> bool:
 ## 쉬는 사람은 난로 둘레를 서성인다.
 func _survivor_spots() -> Array[Dictionary]:
 	_watch_gather_targets()
+	_work_on.clear()
 	var out: Array[Dictionary] = []
 	var per_building := {}
 	for s in GameState.survivors:
@@ -1252,10 +1272,14 @@ func _survivor_spots() -> Array[Dictionary]:
 			# 밑동 왼쪽(둘째 사람은 오른쪽)에 서서 그쪽을 보고 친다
 			var at := _gather_point(job)
 			var left := k % 2 == 0
-			spot["pos"] = at + Vector2(-9.0 if left else 9.0, 3.0 + (k / 2) * 3.0)
+			# 몸이 밑동에 겹치지 않게 한 걸음 떨어져서, 연장 끝이 밑동 옆구리에 닿는다
+			spot["pos"] = at + Vector2(-11.0 if left else 11.0, 2.0 + (k / 2) * 3.0)
 			spot["face"] = FACE_RIGHT if left else FACE_LEFT
 			spot["anim"] = "work"
-			spot["hit"] = at + Vector2(-2.0 if left else 2.0, -3.0)
+			spot["hit"] = at + Vector2(-3.0 if left else 3.0, -4.0)
+			spot["target"] = job
+			if k == 0:
+				_work_on[job] = {"left": left, "p": clampf(float(s.get("progress", 0.0)) / (Defs.CHOP_SECONDS if role == "lumberjack" else Defs.MINE_SECONDS), 0.0, 1.0)}
 			spot["hit_fx"] = "fx_chips" if role == "lumberjack" else "fx_spark"   # 나무는 부스러기, 돌은 불꽃
 			out.append(spot)
 			continue
@@ -1315,6 +1339,7 @@ func _draw_survivor(s: Dictionary) -> void:
 				if _hit_cycle.get(who, -1) != cycle:
 					_hit_cycle[who] = cycle
 					_spawn_fx(s["hit_fx"], s["hit"], s["face"] == FACE_LEFT)
+					_hit_time[int(s.get("target", -1))] = _time   # 맞은 나무·바위가 흔들린다
 	@warning_ignore("integer_division")
 	var hair := 3 if who.contains("할머니") or who.contains("할아버지") else (hs / 7) % 3
 	var tex := _tex("person_%s_%s_%d" % [s["role"], "f" if Defs.gender_of(who) == "여" else "m", hair])
