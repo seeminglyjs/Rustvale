@@ -2,7 +2,7 @@
 
     blender --background --python tools/blender_props.py -- assets/source/own [이름 ...]
 
-만드는 것: cave / cave_1(동굴), rock_0~2(바위), woodpile(장작 패는 곳), stove_on / stove_off(난로).
+만드는 것: cave / cave_1(동굴), rock_0~2(바위), woodpile(장작 패는 곳), stove_on / stove_off(난로), plaza_1~10_day / _night / _off(마을 광장 본관).
 카메라는 게임과 같은 2:1 등각(수평 45도, 위에서 30도 내려다봄), 직교 투영. 1 단위 = 타일 한 변.
 512px 로 렌더해서 8분의 1(64px)로 줄이면 1 단위가 22.6px(타일 마름모 32x16)이 된다.
 n x n 칸짜리는 가운데가 원점이고, 줄인 그림의 맨 아래 가운데가 바닥의 아래 꼭짓점이다.
@@ -125,6 +125,19 @@ def M(name):
             "stew": lambda: material("stew", flat((0.30, 0.12, 0.035, 1))),
             "ember": lambda: material("ember", flat((0.9, 0.22, 0.03, 1), 0.6)),
             "gold": lambda: material("gold", flat((0.70, 0.46, 0.08, 1), 0.08)),
+            "paving": lambda: material("paving", noisy((0.10, 0.095, 0.085), (0.27, 0.25, 0.21), 11.0)),       # 광장에 깐 돌
+            "paving2": lambda: material("paving2", noisy((0.07, 0.07, 0.07), (0.19, 0.185, 0.17), 11.0)),
+            "tile": lambda: material("tile", noisy((0.20, 0.07, 0.03), (0.46, 0.19, 0.08), 18.0)),              # 기와 (쉼터 지붕과 같은 붉은 갈색)
+            "ruinwall": lambda: material("ruinwall", noisy((0.07, 0.065, 0.055), (0.24, 0.22, 0.18), 7.0)),     # 그을리고 얼룩진 콘크리트
+            "newwall": lambda: material("newwall", noisy((0.16, 0.15, 0.14), (0.30, 0.29, 0.27), 14.0)),       # 새로 쌓은 벽
+            "cream": lambda: material("cream", noisy((0.33, 0.28, 0.19), (0.52, 0.46, 0.34), 5.0)),            # 칠한 벽
+            "glass": lambda: material("glass", noisy((0.05, 0.11, 0.18), (0.14, 0.26, 0.36), 3.0, spec=0.6, rough=0.3)),
+            "warm": lambda: material("warm", flat((1.0, 0.62, 0.22, 1), 0.7)),                     # 불 켜진 창
+            "sign": lambda: material("sign", flat((0.06, 0.22, 0.48, 1))),
+            "drum_blue": lambda: material("drum_blue", noisy((0.03, 0.09, 0.19), (0.07, 0.19, 0.34), 8.0, spec=0.3, rough=0.6)),
+            "drum_olive": lambda: material("drum_olive", noisy((0.09, 0.10, 0.05), (0.21, 0.22, 0.12), 10.0)),
+            "cloth": lambda: material("cloth", flat((0.50, 0.09, 0.05, 1))),                       # 깃발
+            "paper": lambda: material("paper", flat((0.62, 0.58, 0.46, 1))),
             "copper": lambda: material("copper", flat((0.55, 0.22, 0.08, 1))),
         }[name]()
     return MATS[name]
@@ -321,6 +334,11 @@ def woodpile():
 def stove(lit):
     """난로(2x2 칸의 가운데): 다리 셋 달린 드럼통, 쇠살 문, 뒤쪽 굴뚝, 옆에 쌓은 장작."""
     reset()
+    stove_body(lit)
+    render("stove_on" if lit else "stove_off")
+
+
+def stove_body(lit):
     R, H0, H1 = 0.46, 0.16, 0.90
     cyl((0, 0, (H0 + H1) / 2), R, H1 - H0, "iron", verts=24)
     cyl((0, 0, H1 + 0.02), R + 0.03, 0.05, "iron", verts=24)                              # 뚜껑
@@ -350,7 +368,6 @@ def stove(lit):
     lying = math.radians(90)
     for y, z in ((-0.30, 0.06), (-0.18, 0.06), (-0.24, 0.165)):                           # 옆에 쌓은 장작
         cyl((0.82, y, z), 0.07, 0.50, "bark", rot=(0, lying, 0.25), verts=8, cap="cut")
-    render("stove_on" if lit else "stove_off")
     # 굴뚝 끝이 줄인 그림에서 아래 꼭짓점 기준 어디인지 (게임에서 연기가 나오는 자리)
     print("CHIMNEY", round((cx + cy) * 16), round(-16 + (cx - cy) * 8 - (H1 + 1.29) * 19.6))
 
@@ -528,8 +545,309 @@ def fishing_spot():
     render("fishing_spot", ortho=2.36)
 
 
-JOBS = {"cave": cave, "fishing_spot": fishing_spot, "kitchen": kitchen, "nursery": nursery, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
+def rounded_block(z0, z1, half, r, mat, grow=0.0, verts=20):
+    """앞 모서리(카메라 쪽, +x -y)가 둥근 네모 기둥. grow 만큼 사방으로 키운다 (창 띠를 벽 밖으로 살짝 내밀 때)."""
+    h, zc, d = half + grow, (z0 + z1) / 2, z1 - z0
+    rr = r + grow
+    # 세 덩이의 윗면이 같은 높이에서 겹치면 렌더가 검게 얼룩진다: 겹치지 않게 나누고 원기둥은 아주 조금 낮춘다
+    box((0, rr / 2, zc), (h * 2, h * 2 - rr, d), mat)              # 뒤쪽 (y: -h+rr ~ h)
+    box((-rr / 2, -h + rr / 2, zc), (h * 2 - rr, rr, d), mat)      # 앞 왼쪽 (x: -h ~ h-rr, y: -h ~ -h+rr)
+    cyl((h - rr, -h + rr, zc - 0.002), rr, d - 0.004, mat, verts=verts)   # 둥근 모서리
+
+
+def plaza(level, mode):
+    """마을 광장의 본관(3x3 칸): 무너진 5층 건물을 단계마다 조금씩 고쳐 간다. 모두 10단계.
+     1 폐허: 꼭대기 층이 반쯤 무너지고 창은 뚫린 구멍, 잔해와 덩굴, 금 간 벽. 1층에 난로를 놓았다.
+     2 잔해를 치우고 입구에 문틀과 천막, 물자 통.     3 마당에 돌을 깔고 2층 창을 널로 막음.
+     4 2층에 유리, 3층은 널. 옆면에 비계.              5 무너진 꼭대기 층을 다시 쌓고 옥탑을 올림. 4층은 널.
+     6 3층에 유리, 별채 지붕을 고침.                    7 아래 세 층을 칠하고 간판을 닮. 4층에 유리. 비계를 걷음.
+     8 전부 칠하고 5층에 유리, 옥상 난간과 물탱크, 실외기.   9 옥상 텃밭·태양광·안테나, 마당에 등불과 의자, 게시판.
+    10 깃발, 새 간판과 세로 간판, 줄무늬 차양, 진열창, 화단.
+    연통(오른쪽 면을 타고 오름)과 1층 입구 자리는 모든 단계가 같다.
+    mode: "day" 난로만 탄다(입구 불빛) / "night" 창과 등불까지 켜진다 / "off" 난로가 꺼졌다."""
+    reset()
+    fire = mode != "off"
+    lit = mode == "night"
+    HALF, R = 1.0, 0.40
+    G, F, UP = 0.72, 0.58, 4                            # 1층 높이, 위층 높이, 위층 수
+    TOP = G + F * UP
+    SPAN = HALF * 2 - R                                 # 평평한 벽면의 길이
+    def floor_z(k):
+        return 0.0 if k == 0 else G + F * (k - 1)
+    def on_x(t):                                        # 앞 오른쪽 면(+x) 위의 자리: t 는 0(둥근 모서리 쪽)~1(뒤)
+        return -HALF + R + t * SPAN
+    def on_y(t):                                        # 앞 왼쪽 면(-y) 위의 자리: t 는 0(둥근 모서리 쪽)~1(왼쪽 끝)
+        return HALF - R - t * SPAN
+    broken = level < 5
+    painted = 0 if level < 7 else (3 if level == 7 else 5)
+    table = {1: "hhbggggggg", 2: "hhhbgggggg", 3: "hhhhbbgggg", 4: "hhhhhbbggg"}
+    windows = {k: table[k][level - 1] for k in table}
+
+    # --- 마당 ---
+    if level <= 2:
+        box((0, 0, 0.01), (2.9, 2.9, 0.02), "soil")
+        for n in range(7 if level == 1 else 3):         # 잡초
+            a = n * 2.4 + 0.5
+            rock((math.cos(a) * 1.28, math.sin(a) * 1.28 * (1 if n % 2 else -1) * 0.9 - 0.2, 0.05), (0.09, 0.09, 0.07), 110 + n, sub=1, rough=0.6, mat="herb")
+    else:
+        for i in range(8):
+            for j in range(8):
+                h = (i * 7 + j * 13 + i * j * 3) % 5
+                box(((i - 3.5) * 0.366, (j - 3.5) * 0.366, 0.02 + h * 0.004), (0.34, 0.34, 0.04 + h * 0.008),
+                    "paving" if (i + j * 2 + h) % 3 else "paving2", rot_z=(h - 2) * 0.012)
+
+    # --- 별채 (왼쪽의 낮은 한 층) ---
+    ax0, ax1, ay0, ay1, ah = -1.42, -HALF, -0.92, 0.30, 0.62
+    awall = "cream" if painted == 5 else "ruinwall"
+    box(((ax0 + ax1) / 2, (ay0 + ay1) / 2, ah / 2), (ax1 - ax0, ay1 - ay0, ah), awall)
+    if level >= 6:
+        box(((ax0 + ax1) / 2, (ay0 + ay1) / 2, ah + 0.03), (ax1 - ax0 + 0.08, ay1 - ay0 + 0.08, 0.05), "rust" if level < 9 else "tile")
+        for n in range(4):
+            box((ax0 + 0.05 + n * 0.11, (ay0 + ay1) / 2, ah + 0.06), (0.02, ay1 - ay0 + 0.08, 0.02), "iron")
+    else:
+        box(((ax0 + ax1) / 2, 0.0, ah + 0.02), (ax1 - ax0, 0.55, 0.04), "ruinwall")   # 반쯤 남은 지붕
+        box(((ax0 + ax1) / 2, -0.55, ah - 0.02), (ax1 - ax0 - 0.06, 0.66, 0.02), "dark")
+    box(((ax0 + ax1) / 2, ay0 - 0.008, 0.34), (0.22, 0.02, 0.26), "dark" if level < 6 else ("warm" if lit else "glass"))
+
+    # --- 몸통: 층마다 벽 → 창 띠 → 층 사이 띠 ---
+    for k in range(UP + 1):
+        z0 = floor_z(k)
+        z1 = z0 + (G if k == 0 else F)
+        wall = "cream" if k < painted else ("newwall" if k == UP and not broken else "ruinwall")
+        if k == UP and broken:                          # 무너진 꼭대기 층: 뒤 왼쪽만 남았다
+            box((-0.38, 0.40, z0 + 0.24), (1.22, 1.18, 0.48), wall)
+            box((-0.70, 0.60, z0 + 0.52), (0.56, 0.78, 0.14), wall)
+            box((0.26, 0.74, z0 + 0.12), (0.50, 0.50, 0.24), wall)
+            box((-0.38, 0.40, z0 + 0.30), (0.80, 1.20, 0.16), "dark")
+            box((-0.38, 0.40, z0 + 0.30), (1.24, 0.70, 0.16), "dark")
+            for x, y, hgt, lean in ((0.30, -0.42, 0.46, 0.25), (0.70, 0.14, 0.36, -0.3), (-0.14, -0.74, 0.32, 0.2), (0.72, -0.56, 0.24, 0.4), (0.10, 0.10, 0.30, -0.2), (-0.60, -0.50, 0.38, 0.3)):
+                box((x, y, z0 + hgt / 2), (0.022, 0.022, hgt), "rust", rot=(lean, lean * 0.6, 0))
+            for n, (x, y) in enumerate(((0.42, -0.14), (0.08, -0.56), (0.64, 0.36), (-0.50, -0.64), (0.30, 0.20), (-0.80, -0.20))):
+                rock((x, y, z0 + 0.05), (0.15, 0.12, 0.08), 20 + n, sub=1, rough=0.35, mat="ruinwall")
+            continue
+        rounded_block(z0, z1, HALF, R, wall)
+        if wall == "ruinwall":                          # 금 간 벽
+            for n in range(3):
+                t = 0.2 + ((n * 7 + k * 3) % 6) * 0.12
+                box((HALF + 0.004, on_x(t), z0 + 0.10 + n * 0.02), (0.01, 0.015, 0.20), "dark", rot=(0.5 - n * 0.4, 0, 0))
+                box((on_y(t * 0.9), -HALF - 0.004, z0 + 0.09 + n * 0.02), (0.015, 0.01, 0.18), "dark", rot=(0, 0.5 - n * 0.4, 0))
+        if k == 0:
+            continue
+        kind = windows[k]
+        wz0, wz1 = z0 + 0.15, z1 - 0.10
+        wzc, wh = (wz0 + wz1) / 2, wz1 - wz0
+        if kind == "h":
+            rounded_block(wz0, wz1, HALF, R, "dark", grow=0.006)
+            for n in range(7):                          # 깨진 벽 조각이 창 자리를 불규칙하게 가린다
+                t = (n + 0.5) / 7
+                hgt = 0.08 + ((n * 5 + k * 3) % 4) * 0.055
+                box((HALF, on_x(t), wz0 + hgt / 2), (0.05, 0.12, hgt), wall)
+                box((on_y(t) + 0.05, -HALF, wz1 - hgt / 2), (0.12, 0.05, hgt), wall)
+        elif kind == "b":
+            rounded_block(wz0, wz1, HALF, R, "dark", grow=0.006)
+            for n in range(12):                         # 널로 막은 창 (틈이 보인다)
+                t = (n + 0.5) / 12
+                if (n + k) % 5 == 3:
+                    continue
+                box((HALF + 0.012, on_x(t), wzc), (0.02, 0.11, wh + 0.03), "oldwood" if n % 2 else "wood")
+                box((on_y(t), -HALF - 0.012, wzc), (0.11, 0.02, wh + 0.03), "wood" if n % 2 else "oldwood")
+        else:
+            rounded_block(wz0, wz1, HALF, R, "glass", grow=0.006)
+            for n in range(6):                          # 창살, 불 켜진 창
+                t = (n + 0.5) / 6
+                if lit and (n * 3 + k * 5 + level * 2) % 5 in (0, 3):
+                    box((HALF + 0.008, on_x(t), wzc), (0.01, SPAN / 6 - 0.05, wh - 0.03), "warm")
+                if lit and (n * 2 + k * 3 + level) % 5 in (1, 4):
+                    box((on_y(t), -HALF - 0.008, wzc), (SPAN / 6 - 0.05, 0.01, wh - 0.03), "warm")
+            for n in range(7):
+                t = n / 6
+                box((HALF + 0.012, on_x(t), wzc), (0.02, 0.03, wh), wall)
+                box((on_y(t), -HALF - 0.012, wzc), (0.03, 0.02, wh), wall)
+            box((HALF + 0.012, on_x(0.5), wzc + 0.03), (0.02, SPAN, 0.02), wall)     # 가로 창살
+            box((on_y(0.5), -HALF - 0.012, wzc + 0.03), (SPAN, 0.02, 0.02), wall)
+            if level >= 8 and k % 2 == 0:               # 실외기
+                box((HALF + 0.07, on_x(0.86), z0 + 0.07), (0.10, 0.16, 0.11), "steel")
+                box((HALF + 0.125, on_x(0.86), z0 + 0.07), (0.01, 0.10, 0.07), "iron")
+        rounded_block(z0 - 0.03, z0 + 0.035, HALF, R, wall, grow=0.035)             # 층 사이 띠
+    roof_z = TOP if not broken else G + F * (UP - 1)
+    rounded_block(roof_z - 0.02, roof_z + 0.09, HALF, R, "cream" if painted == 5 else "ruinwall", grow=0.035)
+    rounded_block(roof_z + 0.07, roof_z + 0.095, HALF - 0.08, R - 0.06, "paving2")
+
+    # --- 1층: 입구(앞 왼쪽 면), 가게 창(앞 오른쪽 면) ---
+    glow = "ember" if fire else "dark"
+    dx = on_y(0.50)                                     # 입구 가운데
+    if level == 1:
+        box((dx, -HALF - 0.005, 0.28), (0.60, 0.03, 0.50), glow)      # 뚫린 벽 안의 난로 불빛
+        box((dx - 0.05, -HALF - 0.012, 0.28), (0.05, 0.03, 0.50), "ruinwall")
+        box((HALF + 0.005, on_x(0.45), 0.34), (0.03, 0.80, 0.38), "dark")
+    else:
+        box((dx, -HALF - 0.012, 0.29), (0.44, 0.03, 0.58), "oldwood")  # 문틀과 문
+        box((dx, -HALF - 0.022, 0.28), (0.36, 0.02, 0.52), glow)
+        box((dx, -HALF - 0.028, 0.28), (0.02, 0.02, 0.52), "oldwood")
+        sy = on_x(0.45)
+        if level >= 10:
+            box((HALF + 0.012, sy, 0.34), (0.02, 0.92, 0.40), "glass")  # 진열창
+            if lit:
+                box((HALF + 0.018, sy, 0.34), (0.01, 0.84, 0.32), "warm")
+            for n in range(4):
+                box((HALF + 0.022, sy - 0.46 + n * 0.307, 0.34), (0.02, 0.03, 0.40), "cream")
+            for n, m in enumerate(("cloth", "sign", "gold")):           # 진열한 물건
+                box((HALF + 0.024, sy - 0.30 + n * 0.30, 0.24), (0.01, 0.12, 0.12), m)
+        elif level >= 3:
+            for n in range(7):                                          # 널로 막은 가게 창
+                box((HALF + 0.012, sy - 0.40 + n * 0.135, 0.34), (0.02, 0.115, 0.40), "oldwood" if n % 2 else "wood")
+            box((HALF + 0.022, sy, 0.34), (0.02, 0.95, 0.04), "oldwood", rot=(0.35, 0, 0))
+        else:
+            box((HALF + 0.005, sy, 0.34), (0.03, 0.80, 0.38), "dark")
+        if level < 7:                                                   # 천막
+            box((dx, -HALF - 0.14, 0.66), (0.72, 0.28, 0.02), "cloth", rot=(-0.35, 0, 0))
+            for x in (dx - 0.33, dx + 0.33):
+                box((x, -HALF - 0.26, 0.30), (0.03, 0.03, 0.60), "oldwood")
+        else:                                                           # 간판과 차양
+            sign = "sign" if level >= 10 else "rust"
+            box((on_y(0.5), -HALF - 0.035, G - 0.05), (SPAN - 0.1, 0.04, 0.16), sign)
+            box((HALF + 0.035, on_x(0.5), G - 0.05), (0.04, SPAN - 0.1, 0.16), sign)
+            for n in range(5):                                          # 차양 (10단계는 줄무늬)
+                stripe = "paper" if level >= 10 and n % 2 else "cloth"
+                box((dx - 0.30 + n * 0.15, -HALF - 0.14, 0.62), (0.15, 0.26, 0.02), stripe, rot=(-0.4, 0, 0))
+            if level >= 10:
+                for n in range(5):
+                    box((on_y(0.5) - 0.44 + n * 0.22, -HALF - 0.06, G - 0.05), (0.12, 0.01, 0.08), "paper")
+                    box((HALF + 0.06, on_x(0.5) - 0.44 + n * 0.22, G - 0.05), (0.01, 0.12, 0.08), "paper")
+                box((HALF + 0.10, on_x(0.03), G + F * 1.5), (0.16, 0.05, F * 2.2), "sign")        # 세로 간판
+                for n in range(4):
+                    box((HALF + 0.10, on_x(0.03) - 0.03, G + F * 0.7 + n * 0.30), (0.10, 0.01, 0.16), "paper")
+    if level >= 2:                                                      # 물자 통과 상자
+        for n, (x, y) in enumerate(((dx + 0.42, -HALF - 0.16), (dx + 0.56, -HALF - 0.30))[: 1 if level >= 9 else 2]):
+            cyl((x, y, 0.15), 0.10, 0.30, "rust" if n else "steel", verts=10)
+        box((dx - 0.50, -HALF - 0.16, 0.10), (0.20, 0.20, 0.20), "wood")
+        box((dx - 0.48, -HALF - 0.17, 0.27), (0.15, 0.15, 0.14), "oldwood", rot_z=0.3)
+    if level >= 9:                                                      # 자판기
+        box((dx + 0.52, -HALF - 0.11, 0.26), (0.24, 0.18, 0.52), "sign")
+        box((dx + 0.52, -HALF - 0.205, 0.32), (0.18, 0.01, 0.26), "warm" if lit else "glass")
+    if fire:
+        bpy.ops.object.light_add(type="POINT", location=(dx, -HALF - 0.4, 0.3))
+        bpy.context.object.data.energy = 3.0
+        bpy.context.object.data.color = (1.0, 0.5, 0.15)
+
+    # --- 연통: 오른쪽 면 뒤편을 타고 옥상 위까지 ---
+    px, py = HALF + 0.08, on_x(0.80)
+    cyl((px, py, 0.30 + (TOP + 0.55 - 0.30) / 2), 0.05, TOP + 0.55 - 0.30, "iron", verts=10)
+    cyl((px, py, TOP + 0.57), 0.075, 0.05, "iron", verts=10)
+    cyl((px - 0.05, py, 0.30), 0.05, 0.16, "iron", rot=(0, math.radians(90), 0), verts=10)
+    for z in (0.75, 1.40, 2.05, 2.70):
+        cyl((px, py, z), 0.062, 0.03, "rust", verts=10)
+    print("CHIMNEY", round((px + py) * 16), round(-24 + (px - py) * 8 - (TOP + 0.60) * 19.6))
+    print("DOOR", round((dx - HALF) * 16), round(-24 + (dx + HALF) * 8 - 0.28 * 19.6))
+
+    # --- 폐허의 흔적: 잔해, 덩굴 ---
+    if level <= 2:
+        spots = ((1.30, -0.90), (0.90, -1.32), (-0.60, -1.36), (1.34, 0.20), (0.30, -1.38), (1.30, 0.90), (1.10, -1.20), (-1.20, -1.30))
+        for n, (x, y) in enumerate(spots[: 8 if level == 1 else 2]):
+            rock((x, y, 0.06), (0.16, 0.13, 0.09), 30 + n, sub=1, rough=0.35, mat="ruinwall")
+    if level <= 6:
+        vines = ((HALF + 0.02, on_x(0.55), 1.0, 0.55), (HALF + 0.02, on_x(0.65), 1.7, 0.4), (on_y(0.85), -HALF - 0.02, 1.4, 0.55), (on_y(0.95), -HALF - 0.02, 0.8, 0.45),
+                 (HALF + 0.02, on_x(0.25), 2.2, 0.35), (on_y(0.75), -HALF - 0.02, 2.1, 0.3), (ax0 + 0.2, ay0 - 0.02, 0.4, 0.35))
+        for n, (x, y, z, size) in enumerate(vines[: 7 if level <= 4 else 3]):
+            flat_x = abs(x - (HALF + 0.02)) < 0.001
+            rock((x, y, z), (0.03, 0.28 * size, 0.60 * size) if flat_x else (0.28 * size, 0.03, 0.60 * size), 50 + n, sub=2, rough=0.6, mat="herb")
+    if 4 <= level <= 6:                                                 # 비계 (앞 오른쪽 면)
+        sx = HALF + 0.20
+        for t in (0.05, 0.40, 0.72):
+            box((sx, on_x(t), (roof_z + 0.2) / 2), (0.035, 0.035, roof_z + 0.2), "oldwood")
+        for n in range(1, UP + 1 if level > 4 else UP - 1):
+            box((sx - 0.07, on_x(0.38), floor_z(n) + 0.02), (0.22, SPAN * 0.72, 0.03), "wood")
+        for n in range(2):
+            box((sx, on_x(0.22 + n * 0.34), G * 0.6 + n * F * 2), (0.03, 0.03, 1.1), "oldwood", rot=(0.62 * (1 if n == 0 else -1), 0, 0))
+
+    # --- 옥상 ---
+    if level >= 5:                                                      # 옥탑 (계단실)
+        box((-0.50, 0.52, TOP + 0.30), (0.56, 0.60, 0.42), "cream" if painted == 5 else "newwall")
+        box((-0.50, 0.52, TOP + 0.53), (0.64, 0.68, 0.05), "paving2")
+        box((-0.50, 0.21, TOP + 0.26), (0.20, 0.02, 0.32), "oldwood" if level < 8 else "iron")
+    if level >= 8:
+        for n in range(7):                                              # 난간
+            t = n / 6
+            box((on_y(t), -HALF + 0.03, TOP + 0.19), (0.02, 0.02, 0.20), "steel")
+            box((HALF - 0.03, on_x(t), TOP + 0.19), (0.02, 0.02, 0.20), "steel")
+        box((on_y(0.5), -HALF + 0.03, TOP + 0.29), (SPAN, 0.02, 0.02), "steel")
+        box((HALF - 0.03, on_x(0.5), TOP + 0.29), (0.02, SPAN, 0.02), "steel")
+        cyl((0.30, 0.56, TOP + 0.36), 0.22, 0.36, "steel", verts=14)   # 물탱크
+        cyl((0.30, 0.56, TOP + 0.555), 0.23, 0.03, "rust", verts=14)
+        cyl((0.30, 0.56, TOP + 0.44), 0.225, 0.025, "iron", verts=14)
+        for a in (0, 120, 240):
+            box((0.30 + math.cos(math.radians(a)) * 0.17, 0.56 + math.sin(math.radians(a)) * 0.17, TOP + 0.14), (0.03, 0.03, 0.10), "iron")
+    if level >= 9:
+        box((0.36, -0.46, TOP + 0.15), (0.62, 0.28, 0.10), "oldwood")   # 옥상 텃밭
+        rock((0.36, -0.46, TOP + 0.22), (0.28, 0.11, 0.06), 85, sub=2, rough=0.5, mat="herb")
+        for n in range(3):                                              # 태양광
+            box((-0.56 + n * 0.25, -0.40, TOP + 0.20), (0.22, 0.34, 0.02), "glass", rot=(0.45, 0, 0))
+            box((-0.56 + n * 0.25, -0.27, TOP + 0.15), (0.02, 0.02, 0.12), "iron")
+        ax, ay = 0.66, 0.10                                             # 안테나
+        box((ax, ay, TOP + 0.50), (0.02, 0.02, 0.84), "iron")
+        for z, w in ((0.84, 0.34), (0.72, 0.26), (0.60, 0.18)):
+            box((ax, ay, TOP + z), (w, 0.02, 0.02), "steel", rot_z=math.radians(45))
+    if level >= 10:
+        fx, fy = -0.86, -0.86                                           # 깃대와 깃발
+        cyl((fx, fy, TOP + 0.55), 0.022, 0.92, "oldwood", verts=8)
+        box((fx - 0.18, fy - 0.18, TOP + 0.80), (0.46, 0.02, 0.32), "cloth", rot_z=math.radians(45))
+        box((fx - 0.18, fy - 0.18, TOP + 0.80), (0.47, 0.025, 0.06), "paper", rot_z=math.radians(45))
+
+    # --- 마당의 살림: 게시판, 등불, 의자, 화단 ---
+    if level >= 9:
+        for y in (0.70, 1.26):                                          # 게시판 (오른쪽 가장자리)
+            box((1.36, y, 0.40), (0.05, 0.05, 0.80), "oldwood")
+        box((1.365, 0.98, 0.58), (0.04, 0.60, 0.36), "wood")
+        box((1.36, 0.98, 0.80), (0.14, 0.70, 0.04), "oldwood")
+        for y, z, w in ((0.82, 0.62, 0.15), (1.02, 0.56, 0.12), (1.14, 0.66, 0.09)):
+            box((1.39, y, z), (0.01, w, 0.15), "paper")
+        for lx, ly in ((-1.36, -1.36), (1.38, 1.38), (1.38, -1.38)):
+            box((lx, ly, 0.52), (0.045, 0.045, 1.04), "iron")
+            box((lx, ly, 1.09), (0.12, 0.12, 0.14), "lamp" if lit else "steel")
+            box((lx, ly, 1.18), (0.17, 0.17, 0.04), "iron")
+            box((lx, ly, 0.03), (0.11, 0.11, 0.06), "iron")
+        for bx, by, along_x in ((1.36, -0.50, False), (-0.10, -1.38, True)):
+            box((bx, by, 0.18), (0.50, 0.16, 0.05) if along_x else (0.16, 0.50, 0.05), "wood")
+            for k in (-1, 1):
+                box((bx + (k * 0.19 if along_x else 0), by + (0 if along_x else k * 0.19), 0.09), (0.05, 0.13, 0.16) if along_x else (0.13, 0.05, 0.16), "oldwood")
+    if level >= 10:
+        for px2, py2, seed in ((-0.90, -1.36, 1), (0.70, -1.36, 2), (1.36, 0.10, 3)):
+            box((px2, py2, 0.09), (0.30, 0.18, 0.14), "oldwood")
+            rock((px2, py2, 0.20), (0.14, 0.08, 0.07), 80 + seed, sub=2, rough=0.5, mat="herb")
+            for bx in (-0.06, 0.05):
+                rock((px2 + bx, py2 - 0.02, 0.27), (0.028, 0.028, 0.022), 90 + seed, sub=1, rough=0.1, mat="bloom")
+    scale = 2.25                                         # 3x3 칸의 높은 그림: 144px 로 찍는다 (축척은 그대로)
+    render("plaza_%d_%s" % (level, mode), n=3, ortho=2.8284 * scale, res=int(512 * scale),
+           look_z=(32 * scale - 24) / (22.627 * math.cos(math.radians(30))))
+
+
+def rain_barrels():
+    """빗물 수집기 앞에 늘어선 물통 셋: 파란 플라스틱 통(뚜껑 없이 물이 찼다), 널 뚜껑을 반쯤 덮은 녹슨 드럼통, 양동이를 얹은 풀빛 통.
+    X 방향(화면 오른쪽 아래)으로 늘어선다. build_sprites 가 테두리에 맞춰 잘라 건물 그림 앞에 붙인다."""
+    reset()
+    r, h = 0.185, 0.46
+    for n, (mat, x) in enumerate((("drum_blue", -0.50), ("rust", 0.0), ("drum_olive", 0.50))):
+        cyl((x, 0, h / 2), r, h, mat, verts=16)
+        for z in (0.10, 0.25, 0.40):                                   # 테
+            cyl((x, 0, z), r + 0.012, 0.035, "iron" if n == 1 else mat, verts=16)
+        cyl((x, 0, h + 0.004), r - 0.02, 0.01, "dark", verts=16)        # 통 안쪽 그늘
+        if n == 0:
+            cyl((x, 0, h + 0.006), r - 0.05, 0.012, "water", verts=14)  # 찰랑이는 물
+            box((x - 0.04, 0.03, h + 0.014), (0.06, 0.02, 0.005), "steel")   # 물에 비친 하늘빛
+        elif n == 1:
+            for k in range(3):                                         # 반쯤 덮은 널 뚜껑
+                box((x - 0.10 + k * 0.085, 0.04, h + 0.03), (0.075, 0.36, 0.025), "wood" if k % 2 else "oldwood", rot_z=0.12)
+        else:
+            cyl((x + 0.02, -0.02, h + 0.09), 0.085, 0.15, "steel", verts=10)   # 얹어 둔 양동이
+            cyl((x + 0.02, -0.02, h + 0.165), 0.07, 0.01, "water", verts=10)
+    render("rain_barrels")
+
+
+JOBS = {"rain_barrels": rain_barrels, "cave": cave, "fishing_spot": fishing_spot, "kitchen": kitchen, "nursery": nursery, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
         "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
+for _lv in range(1, 11):
+    for _mode in ("day", "night", "off"):
+        JOBS["plaza_%d_%s" % (_lv, _mode)] = lambda lv=_lv, mode=_mode: plaza(lv, mode)
 only = sys.argv[sys.argv.index("--") + 2:]          # 이름을 주면 그것만 다시 찍는다
 for job in (only or JOBS):
     JOBS[job]()

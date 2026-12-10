@@ -51,6 +51,7 @@ const WALK_SPEED := 22.0      # 나무꾼·광부가 다음 일감으로 걸어�
 const NURSERY_SPOTS: Array[Vector2] = [Vector2(-13, -15), Vector2(13, -15), Vector2(0, -8)]   # 식림지에서 나무가 서는 자리 (건물 아래 꼭짓점에서)
 const NURSERY_TREE_SCALE := 0.55
 const HAUL_SPEED := 15.0      # 짐 나르는 사람이 걷는 빠르기 (px/초)
+const NIGHT_LIT: Array[String] = ["campfire", "shelter", "scrapyard"]   # 밤 불빛 그림(<이름>_lights)이 있는 건물
 const WATER_SEARCH := 18      # 난로에서 이만큼 떨어진 칸까지 물가를 찾는다
 ## 임펙트(pixelfx): 장 수, 한 장 크기, 기준점
 const FX := {
@@ -264,7 +265,7 @@ func _building_tex(b: Dictionary) -> Texture2D:
 	if type == "tree" and Defs.cell_hash(cell) % 3 == 0:
 		return _tex("tree_dry")
 	if type == "campfire" and not GameState.fire_lit:
-		return _tex("campfire_off")
+		return _tex("plaza_%d_off" % Defs.plaza_stage(int(b["level"])))
 	return building_texture(type, b["level"])
 
 
@@ -626,7 +627,7 @@ func _draw_ground() -> void:
 	var half := Defs.land_half_width(level)
 	var rows := Defs.land_rows(level)
 	var fire: Dictionary = gs.buildings[0]
-	var fire_c := Vector2(fire["x"] + 0.5, fire["y"] + 0.5)
+	var fire_c := Vector2(fire["x"] + 1.0, fire["y"] + 1.0)   # 3x3 칸의 가운데 칸
 	var cells: Array[Vector2i] = []
 	for v in range(rows.x, rows.y):
 		for u in range(-half, half + 1):
@@ -670,7 +671,7 @@ func _draw_ground_tufts() -> void:
 	var half := Defs.land_half_width(level)
 	var rows := Defs.land_rows(level)
 	var fire: Dictionary = gs.buildings[0]
-	var fire_c := Vector2(fire["x"] + 0.5, fire["y"] + 0.5)
+	var fire_c := Vector2(fire["x"] + 1.0, fire["y"] + 1.0)
 	for v in range(rows.x, rows.y):
 		for u in range(-half, half + 1):
 			if posmod(u + v, 2) == 1:
@@ -881,6 +882,12 @@ func _draw_building(id: int) -> void:
 		if dt < HIT_SHAKE:
 			jolt.x = roundf(sin(dt * 75.0) * 1.6 * (1.0 - dt / HIT_SHAKE))
 	_main.draw_texture(_building_tex(b), r.position + jolt, mod)
+	# 밤 불빛: 우리 건물의 창과 등불은 해 질 녘에 켜지고 새벽에 꺼진다 (폐건물은 캄캄한 채로). 화면을 어둡게 하는 색을 되돌려 환하게 그린다.
+	var dark := GameState.darkness()
+	if dark > 0.3 and NIGHT_LIT.has(type) and (type != "campfire" or GameState.fire_lit):
+		var night := Color.WHITE.lerp(Color(0.46, 0.52, 0.78), dark)
+		var glow := Color(1.0 / night.r, 1.0 / night.g, 1.0 / night.b, smoothstep(0.3, 0.7, dark))
+		_main.draw_texture(_tex(Defs.sprite_name(type, b["level"]) + "_lights"), r.position + jolt, glow)
 	if type == "nursery":
 		# 다 자란 나무: 밭 위에 어린 나무를 그루 수만큼 세운다. 맨 나중 것이 도끼에 맞으면 떨린다.
 		var young := _tex("tree")
@@ -910,10 +917,11 @@ func _draw_building(id: int) -> void:
 		var base := _building_base(b)
 		# 쇠살 문 사이로 일렁이는 불빛
 		var flick := 0.5 + 0.5 * sin(_time * 9.0) * sin(_time * 5.3)
-		_main.draw_circle(base - Vector2(0, 22), 30.0 + flick * 2.0, Color(1.0, 0.62, 0.25, 0.08))
-		_main.draw_rect(Rect2(base + Vector2(-4, -27), Vector2(8, 6)), Color(1.0, 0.85, 0.4, 0.25 * flick))
+		_main.draw_circle(base + Vector2(-19, -22), 26.0 + flick * 2.0, Color(1.0, 0.62, 0.25, 0.08))
+		# 1층 입구로 새는 난로 불빛
+		_main.draw_rect(Rect2(base + Vector2(-23, -29), Vector2(8, 11)), Color(1.0, 0.85, 0.4, 0.22 * flick))
 		# 굴뚝 연기: 올라가며 퍼지고 옅어진다
-		var chimney := base + Vector2(6, -59)
+		var chimney := base + Vector2(28, -92)   # 본관 오른쪽 면을 타고 오르는 연통 끝
 		for i in SMOKE_PUFFS:
 			var t := fposmod(_time * 0.22 + float(i) / SMOKE_PUFFS, 1.0)
 			var drift := Vector2(sin(t * 5.0 + i * 1.9) * 2.5 + t * 9.0, -t * 34.0)
@@ -1535,7 +1543,7 @@ func _walkable_line(a: Vector2, b: Vector2, start: Vector2i, goal: Vector2i) -> 
 ## 건물·나무·물이 있는 칸은 돌아서 간다 (칸에서 칸으로 걷는다).
 func _trek_path() -> Array[Vector2]:
 	var fire: Dictionary = GameState.buildings[0]
-	var start := Vector2i(int(fire["x"]) + 1, int(fire["y"]) + 2)
+	var start := Vector2i(int(fire["x"]) + 1, int(fire["y"]) + 3)   # 본관 입구 앞
 	var bridge := _bridge_center()
 	var tail: Array[Vector2] = []
 	var goal: Vector2i

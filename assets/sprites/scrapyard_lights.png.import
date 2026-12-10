@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dn08oax6tq73x"
-path="res://.godot/imported/campfire_off.png-e973c935a0bf2a9a48f83d7549401119.ctex"
+uid="uid://ckyj14n6u8r03"
+path="res://.godot/imported/scrapyard_lights.png-cd13b1c6ac3eaa96663dcc32240cce29.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/campfire_off.png"
-dest_files=["res://.godot/imported/campfire_off.png-e973c935a0bf2a9a48f83d7549401119.ctex"]
+source_file="res://assets/sprites/scrapyard_lights.png"
+dest_files=["res://.godot/imported/scrapyard_lights.png-cd13b1c6ac3eaa96663dcc32240cce29.ctex"]
 
 [params]
 

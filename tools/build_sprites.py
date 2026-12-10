@@ -484,11 +484,25 @@ def build_campfire():
     """
     # 드럼통으로 만든 무쇠 난로: 다리 셋, 앞쪽 쇠살 문(불빛), 둥근 뚜껑, 뒤쪽 굴뚝. 2x2 칸의 가운데에 선다.
     # campfire_base: 불 땔 때, campfire_off: 꺼졌을 때. 블렌더 렌더(stove_on / stove_off). 굴뚝 끝은 아래 꼭짓점에서 (+6, -59).
-    for name, src in (("campfire_base", "stove_on"), ("campfire_off", "stove_off")):
-        top = prop_sprite(src, colors=14, contrast=1.35)
-        im, _ = canvas(64, 64)
-        im.alpha_composite(top, (32 - top.width // 2, 64 - top.height))
-        save(im, name)
+    # 마을 광장 본관(3x3 칸): 단계(1~10)마다 낮(plaza_N: 난로만 탄다), 난로가 꺼졌을 때(plaza_N_off),
+    # 밤에 켜지는 불빛만 따로(plaza_N_lights: 밤 렌더에서 낮보다 환해진 점들. 게임이 밤의 어둠 위에 덧그린다).
+    # 블렌더에서 144px 로 찍은 것을 가운데 104px 만 남기고, 모든 단계를 같은 높이(128px)로 자른다. 연통 끝은 아래 꼭짓점에서 (+28, -92).
+    for level in range(1, 11):
+        made = {}
+        for name, src in (("plaza_%d" % level, "plaza_%d_day" % level), ("plaza_%d_night" % level, "plaza_%d_night" % level), ("plaza_%d_off" % level, "plaza_%d_off" % level)):
+            cut = from_render(src, colors=48, contrast=1.3, sharpen=80)
+            made[name] = outline_alpha(cut.crop((20, 16, 124, 144)))
+            if not name.endswith("_night"):
+                save(made[name], name)
+        day, night = made["plaza_%d" % level], made["plaza_%d_night" % level]
+        lights, _ = canvas(day.width, day.height)
+        dp, np_, lp = day.load(), night.load(), lights.load()
+        for y in range(day.height):
+            for x in range(day.width):
+                a, b = dp[x, y], np_[x, y]
+                if b[3] == 255 and sum(b[:3]) - sum(a[:3]) > 110 and b[0] > 170:
+                    lp[x, y] = b
+        save(lights, "plaza_%d_lights" % level)
 
     # 불: 128x128, 30fps 90프레임 → 3프레임마다 하나씩 30장(10fps, 3초 반복)을 가로 한 줄로.
     # 원본 기준점(64, 112)이 불의 밑동이고, 여기서 16px 아래가 2x2 칸의 맨 아래 꼭짓점이다.
@@ -855,21 +869,17 @@ def box_building(L, W, H, wall, seed, floors=1, corrugated=False, roof="flat", r
             steel, water = (92, 98, 104, 255), (74, 124, 168, 255)
             d.line([P(-2, W + 3, H - 2), P(L + 2, W + 3, H - 2)], fill=steel, width=2)
             gx, gy = P(2, W + 3, H - 2)
-            for i, x0 in enumerate((2, 11, 20)):
-                x, y = P(x0, W + 6)
-                c = ((126, 92, 62, 255), (84, 104, 112, 255), (112, 110, 92, 255))[i]
-                d.rectangle((x - 4, y - 10, x + 4, y - 1), fill=c)
-                d.rectangle((x - 4, y - 10, x - 3, y - 1), fill=shade(c, 1.25))
-                d.rectangle((x + 2, y - 10, x + 4, y - 1), fill=shade(c, 0.68))
-                d.line((x - 4, y - 7, x + 4, y - 7), fill=shade(c, 0.62))
-                d.line((x - 4, y - 4, x + 4, y - 4), fill=shade(c, 0.62))
-                d.ellipse((x - 4, y - 2, x + 4, y + 1), fill=shade(c, 0.6))
-                d.ellipse((x - 4, y - 12, x + 4, y - 8), fill=shade(c, 0.75))
-                d.ellipse((x - 3, y - 11, x + 3, y - 9), fill=water)
-                d.point((x - 1, y - 10), fill=(150, 190, 214, 255))
-                if i == 0:
-                    d.line((gx, gy, gx, y - 12), fill=steel, width=2)
-                    d.line((gx + 1, gy + 2, gx + 1, y - 11), fill=(140, 180, 206, 255))
+            # 물통 셋은 블렌더 렌더(rain_barrels)를 줄여 붙인다 (전에는 손으로 그려서 물이 찬 윗면이 눈알처럼 보였다)
+            x, y = P(2, W + 6)
+            d.line((gx, gy, gx, y - 10), fill=steel, width=2)
+            d.line((gx + 1, gy + 2, gx + 1, y - 10), fill=(140, 180, 206, 255))
+            barrels = from_render("rain_barrels", colors=20, contrast=1.25, sharpen=80)
+            bl, bt, br, bb = barrels.getbbox()
+            barrels = barrels.crop((bl, bt, br, bb))
+            mx, my = P(11, W + 6)
+            pos = (int(mx) - barrels.width // 2, int(my) + 2 - barrels.height)
+            print("rain barrels at", pos, barrels.size, "on", im.size)
+            im.paste(barrels, pos, barrels)
         elif kind == "rubble":
             for _ in range(7):
                 x, y = P(rng.randint(-2, L), W + rng.randint(2, 6))
@@ -1367,6 +1377,43 @@ def main():
     build_person()
     build_fx()
     build_modern()  # 원본 집으로 만든 쉼터·작업장·폐건물을 현대식 건물로 덮어쓴다
+    build_night_windows()
+
+
+NIGHT_LIT = ("shelter_1", "shelter_2", "shelter_3", "scrapyard")
+
+
+def build_night_windows():
+    """우리 건물의 밤 불빛(<이름>_lights): 어두운 유리창 가운데 일부에 켜진 불만 따로 그린다. 폐건물은 만들지 않는다 (밤에도 캄캄하다).
+    창 유리는 (28, 32, 38) 언저리의 푸른빛 도는 어두운 색이다. 붙어 있는 창 한 칸씩을 덩이로 보고 세 칸 중 두 칸쯤 켠다."""
+    for name in NIGHT_LIT:
+        im = Image.open(os.path.join(OUT, name + ".png")).convert("RGBA")
+        px = im.load()
+        lights, _ = canvas(im.width, im.height)
+        lp = lights.load()
+        glass = lambda p: p[3] == 255 and abs(p[0] - 28) <= 3 and abs(p[1] - 32) <= 3 and abs(p[2] - 38) <= 3
+        seen, panes = set(), []
+        for y in range(im.height):
+            for x in range(im.width):
+                if (x, y) in seen or not glass(px[x, y]):
+                    continue
+                stack, pane = [(x, y)], []
+                seen.add((x, y))
+                while stack:
+                    cx, cy = stack.pop()
+                    pane.append((cx, cy))
+                    for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                        if 0 <= nx < im.width and 0 <= ny < im.height and (nx, ny) not in seen and glass(px[nx, ny]):
+                            seen.add((nx, ny))
+                            stack.append((nx, ny))
+                panes.append(pane)
+        for k, pane in enumerate(sorted(p for p in panes if len(p) >= 4)):
+            if k % 3 == 1:
+                continue                                     # 불 꺼진 방
+            top = min(y for _, y in pane)
+            for x, y in pane:
+                lp[x, y] = (255, 222, 150, 255) if y == top else (244, 186, 98, 255)
+        save(lights, name + "_lights")
 
 
 if __name__ == "__main__":

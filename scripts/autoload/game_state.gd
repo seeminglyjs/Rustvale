@@ -755,6 +755,34 @@ func _add_building(type: String, level: int, cell: Vector2i) -> int:
 	return id
 
 
+## 광장이 2x2 에서 3x3 칸으로 커졌다: 예전 저장 파일에서 새로 차지하게 된 칸에 있던 것을 치우거나 옆으로 옮긴다.
+func _fit_plaza() -> void:
+	var p: Dictionary = buildings[0]
+	var n := Defs.building_size("campfire")
+	var movers: Array[int] = []
+	for id: int in buildings.keys():
+		if id == 0:
+			continue
+		var b: Dictionary = buildings[id]
+		var m := Defs.building_size(b["type"])
+		if int(b["x"]) + m <= int(p["x"]) or int(b["x"]) >= int(p["x"]) + n or int(b["y"]) + m <= int(p["y"]) or int(b["y"]) >= int(p["y"]) + n:
+			continue
+		if Defs.BUILDINGS[b["type"]].get("buildable", false):
+			movers.append(id)
+		else:
+			buildings.erase(id)   # 나무·바위·잔해는 치운다
+	for id in movers:
+		var b: Dictionary = buildings[id]
+		buildings.erase(id)
+		_rebuild_occupied()
+		var spot := find_spot(b["type"], Vector2i(int(p["x"]) + 1, int(p["y"]) + 1), 1)
+		if spot.x > -9999:
+			b["x"] = spot.x
+			b["y"] = spot.y
+		buildings[id] = b
+	_rebuild_occupied()
+
+
 func _rebuild_occupied() -> void:
 	_occupied = {}
 	for id: int in buildings:
@@ -1182,9 +1210,9 @@ func simulate(seconds: float) -> void:
 	if burning_wood and not was_burning_wood:
 		_notice("연료가 떨어져 난로에 통나무를 그대로 넣습니다. 장작으로 팰 때보다 목재가 두 배 듭니다.")
 	if was_lit and not fire_lit:
-		_notice("모닥불이 꺼졌습니다! 연료나 목재가 필요해요.")
+		_notice("광장의 난로가 꺼졌습니다! 연료나 목재가 필요해요.")
 	elif not was_lit and fire_lit:
-		_notice("모닥불이 다시 타오릅니다.")
+		_notice("광장의 난로가 다시 타오릅니다.")
 	if not was_starving and starving:
 		_notice("식량이나 물이 바닥났습니다.")
 
@@ -1521,6 +1549,7 @@ func load_game() -> bool:
 		if not buildings.has(0):
 			return false
 		_rebuild_occupied()
+		_fit_plaza()
 		_ensure_bridge()
 	survivors.clear()
 	for s: Dictionary in data["survivors"]:
