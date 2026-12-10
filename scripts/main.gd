@@ -226,6 +226,10 @@ func _layout() -> void:
 
 ## 띠의 실제로 보이는 부분(땅 + 건물 그림 + 네비게이션 바)만 클릭을 받도록
 ## 창의 마우스 통과 다각형을 갱신한다. 패널이 열려 있거나 건물을 놓는 중이면 창 전체가 클릭을 받는다.
+var _skyline_key := 0
+var _skyline_cache := PackedVector2Array()
+
+
 func _update_passthrough() -> void:
 	if _bar == null or _handle == null:
 		return  # 아직 UI를 만드는 중
@@ -240,7 +244,12 @@ func _update_passthrough() -> void:
 		var blocks: Array[Rect2] = [Rect2(_bar.position, _bar.size)]
 		for r in _village.content_rects():
 			blocks.append(Rect2(r.position + _village.position, r.size))
-		poly = _skyline(blocks, size.y - 1.0, size.x, size.y)
+		# 윤곽은 사각형들이 그대로면 다시 만들지 않는다 (1초마다 불리는데 대개 달라진 것이 없다)
+		var key := hash([blocks, size])
+		if key != _skyline_key:
+			_skyline_key = key
+			_skyline_cache = _skyline(blocks, size.y - 1.0, size.x, size.y)
+		poly = _skyline_cache.duplicate()
 
 	var k := Vector2(win.size) / Vector2(win.content_scale_size)
 	for j in poly.size():
@@ -257,6 +266,11 @@ func _skyline(blocks: Array[Rect2], base_y: float, w: float, bottom: float) -> P
 		xs.append(clampf(b.position.x, 0.0, w))
 		xs.append(clampf(b.end.x, 0.0, w))
 	xs.sort()
+	# 왼쪽에서 오른쪽으로 훑으며, 지금 구간에 걸쳐 있는 사각형만 들고 다닌다 (구간마다 모든 사각형을 보지 않는다)
+	var order := blocks.duplicate()
+	order.sort_custom(func(a: Rect2, b: Rect2) -> bool: return a.position.x < b.position.x)
+	var next := 0
+	var live: Array[Rect2] = []
 	var pts := PackedVector2Array([Vector2(0, bottom)])
 	for j in xs.size() - 1:
 		var x0 := xs[j]
@@ -265,9 +279,15 @@ func _skyline(blocks: Array[Rect2], base_y: float, w: float, bottom: float) -> P
 			continue
 		var mid := (x0 + x1) * 0.5
 		var top := base_y
-		for b in blocks:
-			if b.position.x <= mid and mid <= b.end.x:
+		while next < order.size() and order[next].position.x <= mid:
+			live.append(order[next])
+			next += 1
+		var keep: Array[Rect2] = []
+		for b in live:
+			if mid <= b.end.x:
+				keep.append(b)
 				top = minf(top, b.position.y)
+		live = keep
 		pts.append(Vector2(x0, top))
 		pts.append(Vector2(x1, top))
 	pts.append(Vector2(w, bottom))
