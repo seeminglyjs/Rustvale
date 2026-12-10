@@ -36,6 +36,7 @@ var _panel_kind := ""
 var _panel_building := -1
 var _build_category := "living"
 var _party_size := 2
+var _decision_result := ""   # 결정 패널에서 방금 고른 일의 결과 (패널이 알림을 가리므로 패널 안에 보여 준다)
 var _panel_refs := {}
 
 var _collapsed := false
@@ -111,6 +112,7 @@ func _village_height() -> float:
 func _build_ui() -> void:
 	_village = VillageView.new()
 	_village.building_clicked.connect(_open_building_panel)
+	_village.decision_clicked.connect(_open_decisions_panel)
 	_village.placement_changed.connect(_on_placement_changed)
 	_village.view_changed.connect(_update_passthrough)
 	add_child(_village)
@@ -172,13 +174,13 @@ func _build_ui() -> void:
 	add_child(_tray)
 
 
-## 메뉴 단추 그림: 줄 세 개. 확인할 원정 결과가 있으면 점, 다녀오는 중이면 테두리만 있는 점이 붙는다.
+## 메뉴 단추 그림: 줄 세 개. 결정할 일이나 확인할 원정 결과가 있으면 점, 다녀오는 중이면 테두리만 있는 점이 붙는다.
 func _draw_menu_icon() -> void:
 	var c := _menu_button.size * 0.5
 	for dy: float in [-5.0, 0.0, 5.0]:
 		_menu_button.draw_line(c + Vector2(-7, dy), c + Vector2(7, dy), Color(0.95, 0.9, 0.82), 2.0)
 	var dot := Vector2(_menu_button.size.x - 5, 5)
-	if not GameState.reports.is_empty():
+	if not GameState.reports.is_empty() or not GameState.decisions.is_empty():
 		_menu_button.draw_circle(dot, 3.5, COL_ACCENT)
 	elif not GameState.expeditions.is_empty():
 		_menu_button.draw_circle(dot, 3.0, COL_ACCENT, false, 1.5)
@@ -356,15 +358,16 @@ func _unhandled_input(e: InputEvent) -> void:
 				_close_panel()
 
 
-## 손잡이 불씨: 평소엔 잔잔하게, 식량·물·연료가 바닥나면 붉게 깜빡인다.
+## 손잡이 불씨: 평소엔 잔잔하게, 결정할 일이 있으면 불꽃이 커지고, 식량·물·연료가 바닥나면 붉게 깜빡인다.
 func _draw_handle() -> void:
 	var c := Vector2(HANDLE_SIZE * 0.5, HANDLE_SIZE * 0.5 + 4)
 	var alarm := not GameState.fire_lit or GameState.starving
-	var pulse := 0.5 + 0.5 * sin(_time * (6.0 if alarm else 2.0))
+	var waiting := not GameState.decisions.is_empty()
+	var pulse := 0.5 + 0.5 * sin(_time * (6.0 if alarm else (3.5 if waiting else 2.0)))
 	var flame := COL_BAD if alarm else COL_ACCENT
 	_handle.draw_circle(c, 18.0, Color(0.1, 0.08, 0.07, 0.85))
-	_handle.draw_circle(c, 18.0 + pulse * 2.0, Color(flame, 0.25 + 0.2 * pulse), false, 2.0)
-	var h := 16.0 + pulse * 3.0
+	_handle.draw_circle(c, 18.0 + pulse * 2.0, Color(flame, (0.45 if waiting else 0.25) + 0.2 * pulse), false, 2.0)
+	var h := (20.0 if waiting else 16.0) + pulse * 3.0
 	_handle.draw_colored_polygon(PackedVector2Array([c + Vector2(-7, 6), c + Vector2(-4, 6 - h * 0.6),
 			c + Vector2(0, 6 - h), c + Vector2(4, 6 - h * 0.55), c + Vector2(7, 6)]), flame)
 	_handle.draw_colored_polygon(PackedVector2Array([c + Vector2(-3.5, 6), c + Vector2(0, 6 - h * 0.5),
@@ -551,6 +554,12 @@ func _open_nav_menu() -> void:
 	var box := _new_panel("nav", "", _nav_x("menu"))
 	(_panel_refs["title"] as Label).visible = false
 	_panel.custom_minimum_size.x = 0
+	if not GameState.decisions.is_empty():
+		var d := _panel_button("결정할 일 ● %d" % GameState.decisions.size(), _open_decisions_panel)
+		d.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		d.custom_minimum_size = Vector2(150, 30)
+		d.add_theme_color_override("font_color", COL_ACCENT)
+		box.add_child(d)
 	var expedition := "원정"
 	if not GameState.reports.is_empty():
 		expedition = "원정 ● 결과 확인"
@@ -723,6 +732,8 @@ func _refresh_panel() -> void:
 			_refresh_survivors_panel()
 		"upgrades":
 			_refresh_upgrades_panel()
+		"decisions":
+			_refresh_decisions_panel()
 		"build":
 			var cards: Dictionary = _panel_refs["cards"]
 			for type: String in cards:
@@ -1014,6 +1025,89 @@ func _refresh_survivors_panel() -> void:
 		_open_survivors_panel.call_deferred()
 
 
+## 결정할 일 패널: 대기열의 일마다 글, 남은 시간, 선택지 단추. 고르면 결과가 알림으로 뜬다.
+func _open_decisions_panel(keep_result := false) -> void:
+	var gs := GameState
+	if not keep_result:
+		_decision_result = ""
+	_village.cancel_placement()
+	var box := _new_panel("decisions", "결정할 일", _village.building_anchor_x(0))
+	_panel_refs["signature"] = _decisions_signature()
+	if _decision_result != "":
+		box.add_child(_label(_decision_result, COL_GOOD, 12))
+	box.add_child(_label("고르지 않고 두면 시간이 지나 무난한 쪽으로 저절로 정해집니다.", COL_TEXT_DIM, 11))
+	var timers: Array[Label] = []
+	var buttons: Array = []
+	for i in gs.decisions.size():
+		var def: Dictionary = Defs.EVENTS[gs.decisions[i]["id"]]
+		box.add_child(HSeparator.new())
+		box.add_child(_label(def["title"], COL_ACCENT, 14))
+		box.add_child(_label(gs.decision_text(i), Color.WHITE, 12))
+		var timer := _label("", COL_TEXT_DIM, 11)
+		box.add_child(timer)
+		timers.append(timer)
+		var row: Array[Button] = []
+		for c in (def["choices"] as Array).size():
+			var b := _panel_button("", _choose_decision.bind(i, c))
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.add_theme_font_size_override("font_size", 12)
+			box.add_child(b)
+			row.append(b)
+		buttons.append(row)
+	_panel_refs["timers"] = timers
+	_panel_refs["choices"] = buttons
+	_refresh_decisions_panel()
+
+
+func _choose_decision(index: int, choice: int) -> void:
+	if GameState.choose(index, choice):
+		_decision_result = GameState.last_decision_result
+		_open_decisions_panel.call_deferred(true)
+
+
+## 일이 생기거나 없어지면 패널을 통째로 다시 만든다
+func _decisions_signature() -> String:
+	var ids: PackedStringArray = []
+	for d in GameState.decisions:
+		ids.append("%s:%d" % [d["id"], int(d["until"])])
+	return ",".join(ids)
+
+
+func _refresh_decisions_panel() -> void:
+	var gs := GameState
+	if gs.decisions.is_empty():
+		_close_panel()   # 다 정했다
+		return
+	if _panel_refs.get("signature", "") != _decisions_signature():
+		_open_decisions_panel.call_deferred(true)
+		return
+	var timers: Array = _panel_refs["timers"]
+	var buttons: Array = _panel_refs["choices"]
+	for i in gs.decisions.size():
+		var def: Dictionary = Defs.EVENTS[gs.decisions[i]["id"]]
+		var auto := gs.auto_choice(i)
+		(timers[i] as Label).text = _kr("%s 안에 고르지 않으면: %s" % [Defs.format_minutes(float(gs.decisions[i]["until"]) - gs.elapsed),
+				def["choices"][auto]["label"]])
+		for c in (buttons[i] as Array).size():
+			var choice: Dictionary = def["choices"][c]
+			var text := String(choice["label"])
+			var pay: PackedStringArray = []
+			if not (choice.get("cost", {}) as Dictionary).is_empty():
+				pay.append(Defs.format_cost(choice["cost"]))
+			for id: String in choice.get("gear_cost", {}):
+				pay.append("%s %d" % [Defs.GEAR[id]["name"], int(choice["gear_cost"][id])])
+			if not pay.is_empty():
+				text += "  —  " + ", ".join(pay)
+			if choice.has("hurt"):
+				text += "  (다칠 수도 있음)"
+			var why := gs.choice_blocker(i, c)
+			if why != "":
+				text += "\n— %s" % why
+			var b: Button = buttons[i][c]
+			b.text = text
+			b.disabled = why != ""
+
+
 ## 개량 패널: 희귀 광물과 자원을 들여 연장·시설을 고친다.
 func _open_upgrades_panel() -> void:
 	var box := _new_panel("upgrades", "개량", _nav_x("upgrades"))
@@ -1094,6 +1188,11 @@ func _open_summary_panel() -> void:
 		box.add_child(_label("새 식구: %s" % ", ".join(PackedStringArray(arrivals)), COL_ACCENT))
 	if not GameState.reports.is_empty():
 		box.add_child(_label("돌아온 원정대 %d팀 — 원정 메뉴에서 결과를 확인하세요." % GameState.reports.size(), COL_ACCENT))
+	var decided: Array = s.get("decided", [])
+	if not decided.is_empty():
+		box.add_child(_label("저절로 정한 일: %s" % ", ".join(PackedStringArray(decided)), COL_TEXT_DIM, 12))
+	if not GameState.decisions.is_empty():
+		box.add_child(_panel_button("결정할 일 %d개 보기" % GameState.decisions.size(), _open_decisions_panel))
 	box.add_child(_panel_button("확인", _close_panel))
 	GameState.offline_summary = {}
 
