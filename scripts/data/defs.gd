@@ -534,7 +534,7 @@ const BUILDINGS := {
 	},
 	"lamp": {
 		"name": "가로등",
-		"desc": "밤길을 밝힌다. 아직은 장식이다.",
+		"desc": "밤이 되면 불이 켜져 둘레를 밝힌다.",
 		"buildable": true,
 		"size": 1,
 		"cost": {"scrap": 8},

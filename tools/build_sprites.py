@@ -359,7 +359,16 @@ def build_from_source():
     for i in range(3):                              # 바위 세 가지 (블렌더 렌더). rock 은 건설 메뉴 등에서 쓰는 대표 그림
         save(prop_sprite("rock_%d" % i, colors=10, contrast=1.3), "rock_%d" % i)
     save(prop_sprite("rock_0", colors=10, contrast=1.3), "rock")
-    save(tone(half(anchored(load("exterior-props/StreetLamp2.png"), 20, 94)), sat=0.6), "lamp")
+    lamp = tone(half(anchored(load("exterior-props/StreetLamp2.png"), 20, 94)), sat=0.6)
+    save(lamp, "lamp")
+    # 가로등의 밤 불빛(lamp_lights): 등갓 유리(위쪽의 밝은 점들)만 환하게. 둘레의 빛무리와 땅에 비친 빛은 게임이 그린다
+    lights, _ = canvas(lamp.width, lamp.height)
+    lp, sp = lights.load(), lamp.load()
+    for y in range(3, 15):
+        for x in range(lamp.width):
+            if sp[x, y][3] == 255 and sum(sp[x, y][:3]) > 450:
+                lp[x, y] = (255, 226, 156, 255) if y < 12 else (246, 190, 104, 255)
+    save(lights, "lamp_lights")
     save(tone(half(anchored(load("exterior-props/crate.png"), 24, 47)), sat=0.6), "crate")
 
 

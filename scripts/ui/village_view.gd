@@ -51,7 +51,7 @@ const WALK_SPEED := 22.0      # 나무꾼·광부가 다음 일감으로 걸어�
 const NURSERY_SPOTS: Array[Vector2] = [Vector2(-13, -15), Vector2(13, -15), Vector2(0, -8)]   # 식림지에서 나무가 서는 자리 (건물 아래 꼭짓점에서)
 const NURSERY_TREE_SCALE := 0.55
 const HAUL_SPEED := 15.0      # 짐 나르는 사람이 걷는 빠르기 (px/초)
-const NIGHT_LIT: Array[String] = ["campfire", "shelter", "scrapyard"]   # 밤 불빛 그림(<이름>_lights)이 있는 건물
+const NIGHT_LIT: Array[String] = ["campfire", "shelter", "scrapyard", "lamp"]   # 밤 불빛 그림(<이름>_lights)이 있는 건물
 const WATER_SEARCH := 18      # 난로에서 이만큼 떨어진 칸까지 물가를 찾는다
 ## 임펙트(pixelfx): 장 수, 한 장 크기, 기준점
 const FX := {
@@ -901,6 +901,16 @@ func _draw_building(id: int) -> void:
 	if dark > 0.3 and NIGHT_LIT.has(type) and (type != "campfire" or GameState.fire_lit):
 		var night := Color.WHITE.lerp(Color(0.46, 0.52, 0.78), dark)
 		var glow := Color(1.0 / night.r, 1.0 / night.g, 1.0 / night.b, smoothstep(0.3, 0.7, dark))
+		if type == "lamp":
+			# 가로등: 등갓 둘레의 빛무리와 땅에 비친 둥근 빛 (기울어진 땅이라 납작한 타원)
+			var warm := Color(1.0 / night.r, 0.72 / night.g, 0.34 / night.b)
+			var base_at := _building_base(b)
+			_main.draw_set_transform(base_at + Vector2(-3, -3), 0.0, Vector2(1.0, 0.5))
+			_main.draw_circle(Vector2.ZERO, 30.0, Color(warm, 0.07 * glow.a))
+			_main.draw_circle(Vector2.ZERO, 18.0, Color(warm, 0.08 * glow.a))
+			_main.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			_main.draw_circle(base_at + Vector2(-3, -36), 11.0, Color(warm, 0.10 * glow.a))
+			_main.draw_circle(base_at + Vector2(-3, -36), 6.0, Color(warm, 0.14 * glow.a))
 		_main.draw_texture(_tex(Defs.sprite_name(type, b["level"]) + "_lights"), r.position + jolt, glow)
 	if type == "nursery":
 		# 다 자란 나무: 밭 위에 어린 나무를 그루 수만큼 세운다. 맨 나중 것이 도끼에 맞으면 떨린다.
