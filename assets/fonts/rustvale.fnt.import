@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://ssdtkd7pheja"
+path="res://.godot/imported/rustvale.fnt-1d1e1969d1552f238dc98647ec40aa15.fontdata"
+
+[deps]
+
+source_file="res://assets/fonts/rustvale.fnt"
+dest_files=["res://.godot/imported/rustvale.fnt-1d1e1969d1552f238dc98647ec40aa15.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=1
