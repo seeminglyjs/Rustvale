@@ -690,6 +690,8 @@ func _refresh_building_panel() -> void:
 	(_panel_refs["title"] as Label).text = "%s  Lv.%d" % [def["name"], level] if leveled else String(def["name"])
 	if type == "bridge":
 		(_panel_refs["title"] as Label).text = "고친 다리" if level >= 2 else "무너진 다리"
+	if gs.is_deep_cave(_panel_building):
+		(_panel_refs["title"] as Label).text = "깊은 동굴"
 
 	var lines: PackedStringArray = []
 	if type == "campfire":
@@ -710,7 +712,10 @@ func _refresh_building_panel() -> void:
 			lines.append("다음 약까지 %s (가진 약 %d/%d)" % [Defs.format_minutes((Defs.HERB_SECONDS - gs.herb_progress) / gs.herb_power()), have, Defs.HERB_STOCK])
 		else:
 			lines.append("일꾼이 없어 멈춤 (가진 약 %d/%d)" % [have, Defs.HERB_STOCK])
-	if type == "cave":
+	if gs.is_deep_cave(_panel_building):
+		lines.append("강 건너의 광맥. 한 번에 고철 %d, 광물을 찾을 확률 +%d%%p" % [Defs.DEEP_CAVE_SCRAP, int(Defs.DEEP_CAVE_ORE * 100.0)])
+		lines.append("광부가 여기서 캐는 중" if gs.bridge_fixed() else "다리를 고쳐야 광부가 건너올 수 있습니다.")
+	elif type == "cave":
 		var miners: PackedStringArray = []
 		for s in gs.survivors:
 			if gs.role_of(s) == "miner" and not s["away"]:

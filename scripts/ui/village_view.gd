@@ -253,7 +253,7 @@ func _building_tex(b: Dictionary) -> Texture2D:
 		return _tex("ruin_%d" % (1 + Defs.cell_hash(cell) % 2))
 	if type == "rock":
 		return _tex("rock_%d" % (Defs.cell_hash(cell) % 3))   # 바위는 자리마다 모양이 다르다
-	if type == "cave" and Defs.cell_hash(cell) % 2 == 1:
+	if type == "cave" and int(b["level"]) < 2 and Defs.cell_hash(cell) % 2 == 1:
 		return _tex("cave_1")
 	if type == "tree" and Defs.cell_hash(cell) % 3 == 0:
 		return _tex("tree_dry")
@@ -859,10 +859,10 @@ func _draw_building(id: int) -> void:
 	elif id == _hovered and _place_type == "":
 		mod = Color(1.25, 1.2, 1.1)
 	var r := _sprite_rect(b)
-	if type == "bridge":   # 아직 숲 속에 있으면 둘레 숲처럼 어둡게
+	if type == "bridge" or type == "cave":   # 아직 숲 속에 있으면 둘레 숲처럼 어둡게
 		var wild := Defs.wild_distance(Vector2i(b["x"], b["y"]), GameState.campfire_level())
 		if wild > 0.0:
-			mod *= _wild_color(wild)
+			mod *= _wild_color(wild * 0.35)   # 길잡이가 되는 것들이라 둘레 숲보다 덜 어둡게
 	var jolt := Vector2.ZERO
 	if _hit_time.has(id):   # 방금 도끼·곡괭이에 맞았다: 잠깐 떨린다
 		var dt := _time - float(_hit_time[id])

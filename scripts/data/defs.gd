@@ -273,6 +273,11 @@ const RIVER_FETCH := 1.5
 
 ## 다리가 놓인 칸: 처음 마을과 같은 높이에서 강 한가운데.
 const BRIDGE_CELL := Vector2i(17, -5)
+## 강 건너 깊은 동굴(2x2)의 맨 위 칸: 다리 동쪽 끝 바로 너머. 다리를 고쳐야 광부가 갈 수 있다.
+## 광맥이 드러나 있어서 한 번 캘 때 고철이 더 나오고 희귀 광물을 찾을 확률이 높다.
+const DEEP_CAVE_CELL := Vector2i(20, -8)
+const DEEP_CAVE_SCRAP := 5
+const DEEP_CAVE_ORE := 0.12
 ## 다리를 고칠 수 있는 마을 등급, 고친 다리가 줄여 주는 원정 시간
 const BRIDGE_LEVEL := 2
 const BRIDGE_EXPEDITION := 0.15
@@ -341,6 +346,9 @@ static func _is_ruin_anchor(cell: Vector2i) -> bool:
 static func wild_object(cell: Vector2i) -> String:
 	if is_water(cell):
 		return ""
+	var deep := cell - DEEP_CAVE_CELL
+	if deep.x >= -1 and deep.x <= 2 and deep.y >= -1 and deep.y <= 2:
+		return ""  # 깊은 동굴 자리와 그 둘레
 	if _is_ruin_anchor(cell):
 		return "ruin"
 	if _is_cave_anchor(cell):
@@ -716,6 +724,8 @@ static func sprite_name(type: String, level: int) -> String:
 		return "ruin_1"
 	if type == "bridge":
 		return "bridge_broken" if level <= 1 else "bridge_fixed"
+	if type == "cave" and level >= 2:
+		return "cave_deep"
 	return type
 
 
