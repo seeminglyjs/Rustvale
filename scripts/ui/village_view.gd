@@ -80,6 +80,7 @@ var _fx: Array[Dictionary] = []      # 지금 재생 중인 임펙트 {name, pos
 var _hit_cycle := {}                 # 생존자 이름 → 마지막으로 임펙트를 낸 작업 회차
 var _haulers := {}                   # 일자리 없는 일꾼 이름 → 나르는 상태 {phase, pos, to, wait, carry, next, trip, dir}
 var _shore := {}                     # 난로 칸 → 가장 가까운 물가 (없으면 Vector2.INF)
+var _trek_paths := {}                # "목적지:out|in" → {at, path}: 원정대가 드나드는 길
 var _walkers := {}                   # 나무꾼·광부 이름 → {pos, t}: 다음 나무·바위·굴까지 걸어가는 중인 자리
 var _gather_seen := {}               # "tree"/"rock" → {id, pos}: 사라지면 그 자리에 먼지를 낸다
 
@@ -1338,7 +1339,10 @@ func _survivor_spots() -> Array[Dictionary]:
 	var per_building := {}
 	for s in GameState.survivors:
 		if s.get("away", false):
-			continue  # 원정 중
+			var trek := _trek_spot(s)   # 원정 중: 막 떠났거나 곧 돌아올 때만 걸어가는 모습이 보인다
+			if not trek.is_empty():
+				out.append(trek)
+			continue
 		var role: String = GameState.role_of(s)
 		var job: int = GameState.work_building(s)
 		var k: int = per_building.get(job, 0)
@@ -1428,6 +1432,91 @@ func _survivor_spots() -> Array[Dictionary]:
 		spot["pos"] = pos
 		out.append(spot)
 	return out
+
+
+## 원정대가 마을을 드나드는 길: 난로 앞에서 시작해, 다리를 고쳤으면 다리를 건너 강 너머로, 아니면 서쪽 숲으로.
+## 건물·나무·물이 있는 칸은 돌아서 간다 (칸에서 칸으로 걷는다).
+func _trek_path() -> Array[Vector2]:
+	var fire: Dictionary = GameState.buildings[0]
+	var start := Vector2i(int(fire["x"]) + 1, int(fire["y"]) + 2)
+	var bridge := _bridge_center()
+	var tail: Array[Vector2] = []
+	var goal: Vector2i
+	if bridge != Vector2.INF:
+		var near := bridge + Vector2(-BRIDGE_HALF, BRIDGE_DECK)
+		tail = [near, bridge + Vector2(BRIDGE_HALF, BRIDGE_DECK), bridge + Vector2(BRIDGE_HALF + 70.0, 20.0)]
+		var a := (near.x - HALF_W) / HALF_W
+		var b := near.y / HALF_H
+		goal = Vector2i(floori((a + b) * 0.5), floori((b - a) * 0.5))
+	else:
+		var u := -(Defs.land_half_width(GameState.campfire_level()) + 4)
+		var v := start.x + start.y
+		@warning_ignore("integer_division")
+		goal = Vector2i((u + v) / 2, (v - u) / 2)
+	# 너비 우선 탐색: 막힌 칸(건물·나무·물)을 피해 가장 짧은 길
+	var from := {start: start}
+	var queue: Array[Vector2i] = [start]
+	var head := 0
+	while head < queue.size() and head < 6000 and not from.has(goal):
+		var c := queue[head]
+		head += 1
+		for step: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+			var nb := c + step
+			if from.has(nb) or absi(nb.x - start.x) > 40 or absi(nb.y - start.y) > 40:
+				continue
+			if nb != goal and (Defs.is_water(nb) or GameState.building_at(nb) >= 0):
+				continue
+			from[nb] = c
+			queue.append(nb)
+	var out: Array[Vector2] = []
+	if from.has(goal):
+		var c := goal
+		while c != start:
+			out.push_front(Vector2((c.x - c.y) * HALF_W, (c.x + c.y + 1) * HALF_H))
+			c = from[c]
+	out.push_front(Vector2((start.x - start.y) * HALF_W, (start.x + start.y + 1) * HALF_H))
+	out.append_array(tail)
+	if out.size() < 2:
+		out.append(out[0] + Vector2(-200, 0))
+	return out
+
+
+## 원정 중인 사람이 지금 보인다면 그 모습. 떠난 직후에는 길을 따라 걸어 나가고, 돌아오기 직전에는 짐을 지고 걸어 들어온다.
+func _trek_spot(s: Dictionary) -> Dictionary:
+	for e: Dictionary in GameState.expeditions:
+		var at: int = (e["members"] as Array).find(s["name"])
+		if at < 0:
+			continue
+		# 길은 떠날 때와 돌아올 때 한 번씩만 찾는다
+		var key := "%s:%s" % [e["dest"], "out" if float(e["remaining"]) > float(e["total"]) * 0.5 else "in"]
+		if not _trek_paths.has(key) or int(_trek_paths[key]["at"]) != int(e["total"] * 1000.0):
+			_trek_paths[key] = {"at": int(e["total"] * 1000.0), "path": _trek_path()}
+		var path: Array[Vector2] = _trek_paths[key]["path"]
+		var length := 0.0
+		for i in path.size() - 1:
+			length += path[i].distance_to(path[i + 1])
+		var gone := (float(e["total"]) - float(e["remaining"])) * WALK_SPEED - at * 9.0   # 한 줄로 조금씩 떨어져 걷는다
+		var back := float(e["remaining"]) * WALK_SPEED + at * 9.0
+		var leaving := gone < length
+		if not leaving and back >= length:
+			return {}
+		var d := maxf(gone, 0.0) if leaving else back
+		var pos := path[0]
+		var dir := Vector2.RIGHT
+		for i in path.size() - 1:
+			var seg := path[i].distance_to(path[i + 1])
+			if d <= seg or i == path.size() - 2:
+				pos = path[i].lerp(path[i + 1], clampf(d / seg, 0.0, 1.0))
+				dir = (path[i + 1] - path[i]) * (1.0 if leaving else -1.0)
+				break
+			d -= seg
+		var spot := {"name": s["name"], "hash": absi(String(s["name"]).hash()), "role": "scout", "pos": pos,
+				"anim": "idle" if leaving and gone < 0.0 else "walk", "face": _face_of(dir), "carry": "" if leaving else "ore"}
+		var bridge := _bridge_center()
+		if bridge != Vector2.INF and absf(pos.x - bridge.x) <= BRIDGE_HALF and absf(pos.y - bridge.y - BRIDGE_DECK) < 3.0:
+			spot["sort"] = 12.0
+		return spot
+	return {}
 
 
 ## 건물 b 에서 일하는 k 번째 사람이 설 자리 { pos, side(-1 왼쪽 / 1 오른쪽), front(건물 앞쪽인지) }.
