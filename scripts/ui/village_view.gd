@@ -81,6 +81,7 @@ var _hit_cycle := {}                 # 생존자 이름 → 마지막으로 임�
 var _haulers := {}                   # 일자리 없는 일꾼 이름 → 나르는 상태 {phase, pos, to, wait, carry, next, trip, dir}
 var _shore := {}                     # 난로 칸 → 가장 가까운 물가 (없으면 Vector2.INF)
 var _trek_paths := {}                # "목적지:out|in" → {at, path}: 원정대가 드나드는 길
+var _nursery_seen := 0               # 지난번에 본 식림지 나무 수 (줄면 쓰러지는 모습을 낸다)
 var _walkers := {}                   # 나무꾼·광부 이름 → {pos, t}: 다음 나무·바위·굴까지 걸어가는 중인 자리
 var _gather_seen := {}               # "tree"/"rock" → {id, pos}: 사라지면 그 자리에 먼지를 낸다
 
@@ -836,7 +837,7 @@ func _draw_main() -> void:
 	for s: Dictionary in _survivor_spots():
 		items.append({"y": s["pos"].y + float(s.get("sort", 0.0)), "survivor": s})
 	# 쓰러지는 나무와 밑동도 서 있던 자리의 순서대로 그린다 (앞에 있는 건물·사람에게 가려진다)
-	_falls = _falls.filter(func(f: Dictionary) -> bool: return _time - float(f["start"]) < FALL_SECONDS + STUMP_STAY + STUMP_FADE)
+	_falls = _falls.filter(func(f: Dictionary) -> bool: return _time - float(f["start"]) < FALL_SECONDS + float(f.get("stay", STUMP_STAY)) + STUMP_FADE)
 	for f in _falls:
 		items.append({"y": float(f["base"].y) - 0.01, "fall": f})
 	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["y"] < b["y"])
@@ -1191,6 +1192,16 @@ func _gather_point(id: int) -> Vector2:
 
 ## 베던 나무나 깨던 잔해가 없어지면 그 자리에 먼지를 한 번 낸다
 func _watch_gather_targets() -> void:
+	# 식림지 나무가 한 그루 베였다: 그 자리에서 어린 나무가 쓰러진다
+	var grown := GameState.nursery_trees
+	var plot := GameState._nearest_of("nursery")
+	if grown < _nursery_seen and plot >= 0 and _nursery_seen <= NURSERY_SPOTS.size():
+		var young := _tex("tree")
+		var foot: Vector2 = _building_base(GameState.buildings[plot]) + NURSERY_SPOTS[_nursery_seen - 1]
+		var size := Vector2(young.get_size()) * NURSERY_TREE_SCALE
+		_falls.append({"tex": young, "at": (foot - Vector2(size.x * 0.5, size.y - 4.0)).round(), "base": foot + Vector2(0, 12), "start": _time,
+				"dir": 1.0 if bool(_work_on.get(plot, {}).get("left", true)) else -1.0, "scale": NURSERY_TREE_SCALE, "stay": 1.5})
+	_nursery_seen = grown
 	for kind: String in ["tree", "rock"]:
 		var id := int(GameState.gather_targets.get(kind, -1))
 		var seen: Dictionary = _gather_seen.get(kind, {})
@@ -1217,34 +1228,36 @@ const STUMP_FADE := 3.0       # 그 뒤 흐려지며 사라지는 시간
 ## 쓰러지는 나무들: 밑동은 제자리에 남고, 잘린 자리 위쪽만 그 자리를 축으로 점점 빨리 기울어 넘어간다.
 ## 넘어간 윗부분은 땅에 닿으며 흐려지고 낮은 흙먼지와 잎·부스러기가 인다. 밑동은 한동안 남았다가 흐려지며 사라진다.
 func _draw_fall(f: Dictionary) -> void:
-	if true:
-		var age := _time - float(f["start"])
-		var tex: Texture2D = f["tex"]
-		var at: Vector2 = f["at"]
-		var dir: float = f["dir"]
-		var w := float(tex.get_width())
-		var top_h := float(tex.get_height() - STUMP_ROWS)
-		var cut := at + Vector2(w * 0.5, top_h)           # 잘린 자리 (윗부분이 꺾이는 축)
-		# 밑동: 줄기 둘레만 남긴다 (넓게 깔린 나무 그늘은 뺀다)
-		var fade := 1.0 - clampf((age - FALL_SECONDS - STUMP_STAY) / STUMP_FADE, 0.0, 1.0)
-		_main.draw_texture_rect_region(tex, Rect2(cut + Vector2(-11, 0), Vector2(22, STUMP_ROWS)),
-				Rect2(w * 0.5 - 11.0, top_h, 22, STUMP_ROWS), Color(1, 1, 1, fade))
-		_main.draw_rect(Rect2(cut + Vector2(-4, -1), Vector2(8, 2)), Color(Color8(206, 172, 116), fade))   # 잘린 단면
-		_main.draw_rect(Rect2(cut + Vector2(-3, -1), Vector2(6, 1)), Color(Color8(232, 204, 148), fade))
-		var t := age / FALL_SECONDS
-		if t >= 1.0:
-			if not f.get("landed", false):
-				f["landed"] = true
-				for k in 3:
-					var landed := cut + Vector2(dir * top_h * (0.3 + 0.25 * k), float(STUMP_ROWS) - 3.0)
-					_spawn_fx("fx_chips", landed + Vector2(0, -2), (k % 2 == 0) == (dir < 0.0))
-					_dust.append({"pos": landed + Vector2(0, 1), "start": _time + k * 0.05})
-			return
-		var angle := dir * deg_to_rad(84.0) * t * t          # 처음엔 천천히, 갈수록 빨리
-		_main.draw_set_transform(cut, angle, Vector2.ONE)
-		_main.draw_texture_rect_region(tex, Rect2(Vector2(-w * 0.5, -top_h), Vector2(w, top_h)), Rect2(0, 0, w, top_h),
-				Color(1, 1, 1, 1.0 - smoothstep(0.8, 1.0, t)))
-		_main.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var age := _time - float(f["start"])
+	var tex: Texture2D = f["tex"]
+	var at: Vector2 = f["at"]
+	var dir: float = f["dir"]
+	var sc := float(f.get("scale", 1.0))                 # 식림지의 어린 나무는 작게
+	var w := float(tex.get_width())
+	var top_src := float(tex.get_height() - STUMP_ROWS)  # 그림에서 밑동 위쪽의 높이
+	var top_h := top_src * sc
+	var stump_h := float(STUMP_ROWS) * sc
+	var cut := at + Vector2(w * sc * 0.5, top_h)         # 잘린 자리 (윗부분이 꺾이는 축)
+	# 밑동: 줄기 둘레만 남긴다 (넓게 깔린 나무 그늘은 뺀다)
+	var fade := 1.0 - clampf((age - FALL_SECONDS - float(f.get("stay", STUMP_STAY))) / STUMP_FADE, 0.0, 1.0)
+	_main.draw_texture_rect_region(tex, Rect2(cut + Vector2(-11, 0) * sc, Vector2(22, STUMP_ROWS) * sc),
+			Rect2(w * 0.5 - 11.0, top_src, 22, STUMP_ROWS), Color(1, 1, 1, fade))
+	_main.draw_rect(Rect2(cut + Vector2(-4, -1) * sc, Vector2(8, 2) * sc), Color(Color8(206, 172, 116), fade))   # 잘린 단면
+	_main.draw_rect(Rect2(cut + Vector2(-3, -1) * sc, Vector2(6, 1) * sc), Color(Color8(232, 204, 148), fade))
+	var t := age / FALL_SECONDS
+	if t >= 1.0:
+		if not f.get("landed", false):
+			f["landed"] = true
+			for k in 3:
+				var landed := cut + Vector2(dir * top_h * (0.3 + 0.25 * k), stump_h - 3.0 * sc)
+				_spawn_fx("fx_chips", landed + Vector2(0, -2), (k % 2 == 0) == (dir < 0.0))
+				_dust.append({"pos": landed + Vector2(0, 1), "start": _time + k * 0.05})
+		return
+	var angle := dir * deg_to_rad(84.0) * t * t          # 처음엔 천천히, 갈수록 빨리
+	_main.draw_set_transform(cut, angle, Vector2.ONE)
+	_main.draw_texture_rect_region(tex, Rect2(Vector2(-w * sc * 0.5, -top_h), Vector2(w * sc, top_h)), Rect2(0, 0, w, top_src),
+			Color(1, 1, 1, 1.0 - smoothstep(0.8, 1.0, t)))
+	_main.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## 나무가 땅에 닿은 자리에서 낮게 퍼지다 사라지는 흙먼지
