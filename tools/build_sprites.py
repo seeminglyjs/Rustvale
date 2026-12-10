@@ -592,6 +592,14 @@ def build_garden():
     ImageDraw.Draw(sh).polygon([P(L, -1), P(L + 6, 2), P(L + 6, W + 3), P(L, W + 1), P(0, W + 2), P(0, W)], fill=(16, 18, 14, 110))
     sh.alpha_composite(im)
     save(sh, "garden")
+    # 2·3단계: 블렌더로 만든 허수아비·콩 섶·온상을 덧붙인다 (아래 꼭짓점을 맞춰서)
+    for stage in (2, 3):
+        extra = outline_alpha(from_render("garden_extra_%d" % stage, colors=20, contrast=1.2, sharpen=80))
+        out, _ = canvas(sh.width, sh.height + 16)
+        out.alpha_composite(sh, (0, 16))
+        bx, by = P(L, W)
+        out.alpha_composite(extra, (int(bx) - 32, int(by) + 16 - 64 + 1))
+        save(out, "garden_%d" % stage)
 
 
 def iso(cx, cy, x, y, z=0.0):
@@ -617,12 +625,18 @@ def outline_alpha(im, color=OUTLINE):
 
 def build_woodpile():
     """장작 패는 곳(2x2 칸): 블렌더 렌더 아래에 다져진 흙바닥을 깐다."""
-    top = prop_sprite("woodpile", colors=14)
-    im, d = canvas(max(64, top.width), top.height)
-    cx = im.width // 2
-    iso_diamond(d, cx, im.height - 17, 28, (98, 80, 58, 255))
-    im.alpha_composite(top, (cx - top.width // 2, 0))
-    save(im, "woodpile")
+    for name in STAGED("woodpile"):
+        top = prop_sprite(name, colors=14 if name == "woodpile" else 20)
+        im, d = canvas(max(64, top.width), top.height)
+        cx = im.width // 2
+        iso_diamond(d, cx, im.height - 17, 28, (98, 80, 58, 255))
+        im.alpha_composite(top, (cx - top.width // 2, 0))
+        save(im, name)
+
+
+def STAGED(name):
+    """단계가 있는 건물의 그림 이름 셋: 1단계는 이름 그대로, 그 뒤는 <이름>_2, <이름>_3 (레벨 3, 6 에서 바뀐다)."""
+    return (name, name + "_2", name + "_3")
 
 
 def from_render(name, colors=12, contrast=1.25, sharpen=140):
@@ -654,19 +668,21 @@ def prop_sprite(name, colors=12, contrast=1.25, shadow=True):
 def build_herb_garden():
     """약초밭(2x2 칸): 블렌더 렌더. 둘레의 텃밭·나무와 어울리게 채도를 조금 낮춘다."""
     from PIL import ImageEnhance
-    top = prop_sprite("herb_garden", colors=28, contrast=1.2)   # 색을 넉넉히 둬야 보라 꽃이 나무 색에 묻히지 않는다
-    alpha = top.getchannel("A")
-    rgb = ImageEnhance.Color(top.convert("RGB")).enhance(0.9)
-    save(Image.merge("RGBA", (*rgb.split(), alpha)), "herb_garden")
+    for name in STAGED("herb_garden"):
+        top = prop_sprite(name, colors=28 if name == "herb_garden" else 36, contrast=1.2)   # 색을 넉넉히 둬야 보라 꽃이 나무 색에 묻히지 않는다
+        alpha = top.getchannel("A")
+        rgb = ImageEnhance.Color(top.convert("RGB")).enhance(0.9)
+        save(Image.merge("RGBA", (*rgb.split(), alpha)), name)
 
 
 def build_nursery():
     """식림지(2x2 칸): 블렌더 렌더."""
     from PIL import ImageEnhance
-    top = prop_sprite("nursery", colors=20, contrast=1.2)
-    alpha = top.getchannel("A")
-    rgb = ImageEnhance.Color(top.convert("RGB")).enhance(0.9)
-    save(Image.merge("RGBA", (*rgb.split(), alpha)), "nursery")
+    for name in STAGED("nursery"):
+        top = prop_sprite(name, colors=20 if name == "nursery" else 26, contrast=1.2)
+        alpha = top.getchannel("A")
+        rgb = ImageEnhance.Color(top.convert("RGB")).enhance(0.9)
+        save(Image.merge("RGBA", (*rgb.split(), alpha)), name)
 
 
 def build_kitchen():
@@ -681,10 +697,11 @@ def build_kitchen():
 def build_fishing_spot():
     """낚시터(2x2 칸): 블렌더 렌더. 둘레와 어울리게 채도를 낮춘다."""
     from PIL import ImageEnhance
-    top = prop_sprite("fishing_spot", colors=16, contrast=1.2)
-    alpha = top.getchannel("A")
-    rgb = ImageEnhance.Brightness(ImageEnhance.Color(top.convert("RGB")).enhance(0.8)).enhance(0.95)
-    save(Image.merge("RGBA", (*rgb.split(), alpha)), "fishing_spot")
+    for name in STAGED("fishing_spot"):
+        top = prop_sprite(name, colors=16 if name == "fishing_spot" else 24, contrast=1.2)
+        alpha = top.getchannel("A")
+        rgb = ImageEnhance.Brightness(ImageEnhance.Color(top.convert("RGB")).enhance(0.8)).enhance(0.95)
+        save(Image.merge("RGBA", (*rgb.split(), alpha)), name)
 
 
 def build_bridge():
@@ -718,7 +735,7 @@ def build_cave():
 # --- 현대식 건물 (아포칼립스 이전의 콘크리트 건물, 함석 판잣집) -----------------
 
 def box_building(L, W, H, wall, seed, floors=1, corrugated=False, roof="flat", roof_color=None, door=True, broken=0.3,
-                 props=(), windows=True):
+                 props=(), windows=True, pad_top=0):
     """상자 모양 건물을 그린다. 단위는 화면 픽셀(한 칸 변 = 16). 아래쪽 가운데가 바닥의 맨 아래 꼭짓점.
 
     보이는 면은 왼쪽 아래 면(y = W, 밝음)과 오른쪽 아래 면(x = L, 어두움), 그리고 지붕이다.
@@ -727,7 +744,7 @@ def box_building(L, W, H, wall, seed, floors=1, corrugated=False, roof="flat", r
     rng = random.Random(seed)
     ridge = 9 if roof == "shed" else 0
     width = L + W + 8 + int(H * 0.6) * 2
-    height = int((L + W) * 0.5 + H + ridge + 12)
+    height = int((L + W) * 0.5 + H + ridge + 12) + pad_top   # pad_top: 지붕보다 높은 것(물탱크)을 붙일 자리
     im, d = canvas(width + (width % 2), height)
     ox, oy = im.width // 2 - (L - W), height - 1 - int((L + W) * 0.5)
     def P(x, y, z=0.0):
@@ -865,7 +882,8 @@ def box_building(L, W, H, wall, seed, floors=1, corrugated=False, roof="flat", r
             x, y = P(L + 4, rng.randint(W // 2, W - 4))
             d.ellipse((x - 4, y - 5, x + 4, y), fill=(34, 34, 38, 255))
             d.ellipse((x - 2, y - 4, x + 2, y - 1), fill=(70, 66, 60, 255))
-        elif kind == "rain":  # 처마 물받이, 홈통, 빗물을 받는 뚜껑 없는 드럼통들
+        elif kind.startswith("rain"):  # rain, rain_2, rain_3 (단계마다 물통이 달라진다)
+            # 처마 물받이, 홈통, 빗물을 받는 뚜껑 없는 드럼통들
             steel, water = (92, 98, 104, 255), (74, 124, 168, 255)
             d.line([P(-2, W + 3, H - 2), P(L + 2, W + 3, H - 2)], fill=steel, width=2)
             gx, gy = P(2, W + 3, H - 2)
@@ -873,12 +891,11 @@ def box_building(L, W, H, wall, seed, floors=1, corrugated=False, roof="flat", r
             x, y = P(2, W + 6)
             d.line((gx, gy, gx, y - 10), fill=steel, width=2)
             d.line((gx + 1, gy + 2, gx + 1, y - 10), fill=(140, 180, 206, 255))
-            barrels = from_render("rain_barrels", colors=20, contrast=1.25, sharpen=80)
+            barrels = from_render("rain_barrels" + kind[4:], colors=20, contrast=1.25, sharpen=80)
             bl, bt, br, bb = barrels.getbbox()
             barrels = barrels.crop((bl, bt, br, bb))
             mx, my = P(11, W + 6)
             pos = (int(mx) - barrels.width // 2, int(my) + 2 - barrels.height)
-            print("rain barrels at", pos, barrels.size, "on", im.size)
             im.paste(barrels, pos, barrels)
         elif kind == "rubble":
             for _ in range(7):
@@ -913,6 +930,11 @@ def build_modern():
     # 빗물 수집기: 함석 지붕의 빗물을 물받이로 모아 드럼통에 받는다 (2x2 칸)
     save(weather(box_building(24, 22, 11, tin, 47, corrugated=True, roof="shed", roof_color=(132, 140, 144, 255),
                               door=False, windows=False, props=("rain",)), 47, moss=0.5, rust=0.8), "water_collector")
+    # 2단계: 지붕이 넓어지고 큰 물탱크. 3단계: 새 함석 지붕에 다리 달린 높은 물탱크
+    save(weather(box_building(26, 22, 13, tin, 47, corrugated=True, roof="shed", roof_color=(140, 148, 152, 255),
+                              door=False, windows=False, props=("rain_2",)), 47, moss=0.3, rust=0.5), "water_collector_2")
+    save(weather(box_building(28, 22, 14, (166, 172, 174, 255), 47, corrugated=True, roof="shed", roof_color=(104, 128, 146, 255),
+                              door=False, windows=False, props=("rain_3",), pad_top=8), 47, moss=0.1, rust=0.2), "water_collector_3")
     # 고철 작업장: 함석 창고와 쌓아 둔 상자
     shop = weather(box_building(40, 36, 20, (132, 138, 142, 255), 46, corrugated=True, roof="shed",
                                 roof_color=(120, 126, 130, 255), broken=0.0, props=("tire", "drum", "planks")), 46, moss=0.3, rust=1.6)
@@ -920,6 +942,23 @@ def build_modern():
     for pos in ((6, shop.height - 30), (16, shop.height - 24), (11, shop.height - 40)):
         shop.alpha_composite(crate, pos)
     save(shop, "scrapyard")
+    # 2단계: 창고가 높아지고 앞에 고철 더미. 3단계: 덜 녹슨 큰 창고, 기중기에 매단 엔진
+    def prop(name):
+        cut = outline_alpha(from_render(name, colors=14, contrast=1.25, sharpen=80))
+        return cut.crop(cut.getbbox())
+    heap, hoist = prop("scrap_heap"), prop("scrap_hoist")
+    from PIL import ImageEnhance
+    dull = ImageEnhance.Brightness(ImageEnhance.Color(hoist.convert("RGB")).enhance(0.6)).enhance(0.72)   # 빛바랜 노란 칠
+    hoist = Image.merge("RGBA", (*dull.split(), hoist.getchannel("A")))
+    for stage, (H, wall, rust) in ((2, (24, (138, 144, 148, 255), 1.1)), (3, (28, (150, 156, 160, 255), 0.6))):
+        shop = weather(box_building(40, 36, H, wall, 46, corrugated=True, roof="shed", roof_color=(120, 126, 130, 255) if stage == 2 else (96, 116, 132, 255),
+                                    broken=0.0, props=("tire", "drum", "planks")), 46, moss=0.3 if stage == 2 else 0.15, rust=rust)
+        for pos in ((6, shop.height - 30), (16, shop.height - 24), (11, shop.height - 40)) + (((22, shop.height - 34),) if stage == 3 else ()):
+            shop.alpha_composite(crate, pos)
+        shop.alpha_composite(heap, (shop.width // 2 + 14, shop.height - 10 - heap.height))
+        if stage == 3:
+            shop.alpha_composite(hoist, (shop.width // 2 - 4, shop.height - 1 - hoist.height))
+        save(shop, "scrapyard_%d" % stage)
 
 
 # --- 생존자: cuddle bug 의 "Apocalypse Asset Pack" 캐릭터를 직업·사람별로 다시 칠한다 ---------------------
@@ -1380,7 +1419,7 @@ def main():
     build_night_windows()
 
 
-NIGHT_LIT = ("shelter_1", "shelter_2", "shelter_3", "scrapyard")
+NIGHT_LIT = ("shelter_1", "shelter_2", "shelter_3", "scrapyard", "scrapyard_2", "scrapyard_3")
 
 
 def build_night_windows():
