@@ -385,7 +385,7 @@ const BUILDINGS := {
 		"buildable": false,
 		"size": 3,
 		"cost": {"scrap": 60, "fuel": 20, "wood": 30},
-		"growth": 1.8,
+		"growth": 1.45,   # 10단계(본관을 다 고친 모습)까지 한두 달이면 닿게. 1.8 이면 10단계에 고철 12,000 이 든다
 		"slots": 0,
 	},
 	"shelter": {
