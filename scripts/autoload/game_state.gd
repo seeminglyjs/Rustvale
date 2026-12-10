@@ -65,6 +65,7 @@ var reports: Array[Dictionary] = []
 var gear: Dictionary = {}
 ## 약초밭에서 다음 약 하나까지 쌓인 일(초)
 var herb_progress: float = 0.0
+var auto_medicine: bool = true      # 병났거나 아픈 사람에게 약을 알아서 준다 (설정에서 끌 수 있다)
 var nursery_progress: float = 0.0   # 식림지에서 다음 나무가 자란 정도 (초)
 var nursery_trees: int = 0          # 식림지에 다 자라 서 있는 나무
 ## 가진 희귀 광물: id → 개수 (Defs.MINERALS)
@@ -1130,6 +1131,12 @@ func _tick_health(seconds: float) -> void:
 	if changed:
 		assign_jobs()
 		_update_rates()
+	if auto_medicine and gear_count("medicine") > 0:
+		# 병났거나, 아프거나, 앓아누운 사람에게만 준다 (조금 지친 데에는 아낀다)
+		for i in survivors.size():
+			var s: Dictionary = survivors[i]
+			if can_give_medicine(i) and (s.get("ill", false) or s.get("sick", false) or health(s) < Defs.HEALTH_ILL):
+				give_medicine(i)
 
 
 func simulate(seconds: float) -> void:
@@ -1445,6 +1452,7 @@ func save_game() -> void:
 		"gear": gear,
 		"herb_progress": herb_progress,
 		"nursery_progress": nursery_progress,
+		"auto_medicine": auto_medicine,
 		"nursery_trees": nursery_trees,
 		"minerals": minerals,
 		"upgrades": upgrades,
@@ -1533,6 +1541,7 @@ func load_game() -> bool:
 			upgrades[id] = clampi(int(data["upgrades"][id]), 0, int(Defs.UPGRADES[id]["max"]))
 	herb_progress = float(data.get("herb_progress", 0.0))
 	nursery_progress = float(data.get("nursery_progress", 0.0))
+	auto_medicine = bool(data.get("auto_medicine", true))
 	nursery_trees = clampi(int(data.get("nursery_trees", 0)), 0, Defs.NURSERY_STOCK) if _nearest_of("nursery") >= 0 else 0
 	gear = {}
 	for id: String in data.get("gear", {}):
