@@ -730,6 +730,90 @@ static func format_minutes(seconds: float) -> String:
 	return "%d분" % m
 
 
+# --- 결정 이벤트 --------------------------------------------------------------
+
+## 다음 결정할 일이 생길 때까지(초): 이 범위에서 고른다 (게임 0.75~1.5일 = 실제 18~36분)
+const EVENT_GAP := Vector2(1080.0, 2160.0)
+## 새 게임에서 첫 결정할 일이 생기는 때 (실제 10분)
+const FIRST_EVENT_SECONDS := 600.0
+## 이 시간(초) 안에 고르지 않으면 기본 선택지로 저절로 정한다 (실제 3시간: 자리를 오래 비워도 막히지 않게)
+const DECISION_SECONDS := 10800.0
+## 대기열에 쌓아 두는 최대 개수. 차 있으면 새 일은 생기지 않는다.
+const DECISION_MAX := 3
+
+## 결정 이벤트. text 와 result 의 {who} 는 그 일에 나오는 사람, fail 의 {hurt} 는 다친 사람.
+## weight: 뽑힐 몫. needs: 생기는 조건 (room 잘 곳이 남음, rain 비가 옴, lumberjack 나무꾼이 있음, people 마을에 두 명 이상).
+## 선택지: label, result(고른 뒤 알림), cost(내는 자원), gear_cost(내는 장비), lose(잃는 자원: 있는 만큼만),
+##   gain(얻는 자원: 수 또는 [최소, 최대]), gear(얻는 장비 개수), gear_chance(장비를 얻을 확률), mineral_chance(희귀 광물 하나를 얻을 확률),
+##   join(그 사람이 합류), odds(잘될 확률, 없으면 1), hurt(안 되면 한 사람이 다치는 양), fail(안 됐을 때 알림).
+## default: 시간이 지나면 고르는 선택지. 그것을 고를 수 없으면(자원이 모자람 등) 고를 수 있는 마지막 선택지를 고른다.
+## 마지막 선택지는 언제나 아무것도 내지 않는 것으로 둔다.
+const EVENTS := {
+	"wanderer": {
+		"title": "문 앞의 방랑자", "weight": 3, "needs": ["room"],
+		"text": "{who}이(가) 마을 어귀에 서 있다. 며칠을 굶은 얼굴이다.",
+		"choices": [
+			{"label": "받아들인다", "cost": {"food": 6, "water": 6}, "join": true, "result": "{who}이(가) 마을에 합류했습니다."},
+			{"label": "먹을 것만 나눠 준다", "cost": {"food": 4, "water": 4}, "gain": {"scrap": [20, 35]},
+				"result": "{who}이(가) 고마워하며 고철 더미가 있는 곳을 알려 주었습니다."},
+			{"label": "돌려보낸다", "result": "{who}은(는) 말없이 떠났습니다."},
+		],
+		"default": 2,
+	},
+	"trader": {
+		"title": "떠돌이 상인", "weight": 3, "needs": [],
+		"text": "손수레를 끄는 상인이 들렀다. 고철을 받고 물건을 내놓겠다고 한다.",
+		"choices": [
+			{"label": "약을 산다", "cost": {"scrap": 40}, "gear": {"medicine": 1}, "result": "상인에게서 약을 샀습니다."},
+			{"label": "통조림과 생수를 산다", "cost": {"scrap": 30}, "gain": {"food": 20, "water": 15}, "result": "통조림과 생수를 샀습니다."},
+			{"label": "연장 세트를 산다", "cost": {"scrap": 90}, "gear": {"tools": 1}, "result": "연장 세트를 샀습니다."},
+			{"label": "그냥 보낸다", "result": "상인은 다음 마을로 떠났습니다."},
+		],
+		"default": 3,
+	},
+	"signal": {
+		"title": "정체 모를 신호", "weight": 2, "needs": ["people"],
+		"text": "낡은 무전기에서 밤마다 같은 신호가 들린다. 숲 너머 어딘가다.",
+		"choices": [
+			{"label": "한 사람을 보내 찾아본다", "odds": 0.6, "gain": {"scrap": [30, 60], "fuel": [8, 16]}, "mineral_chance": 0.5,
+				"result": "버려진 대피소를 찾아 물자를 챙겨 왔습니다.", "hurt": 25.0,
+				"fail": "{hurt}이(가) 숲에서 길을 잃고 헤매다 다쳐서 돌아왔습니다."},
+			{"label": "무시한다", "result": "신호는 며칠 뒤 끊겼습니다."},
+		],
+		"default": 1,
+	},
+	"traveler": {
+		"title": "다친 여행자", "weight": 2, "needs": [],
+		"text": "다리를 다친 여행자가 도움을 청한다. 약이 있으면 금방 걸을 수 있겠다.",
+		"choices": [
+			{"label": "약을 준다", "gear_cost": {"medicine": 1}, "mineral_chance": 1.0, "result": "여행자가 고맙다며 반짝이는 돌을 건넸습니다."},
+			{"label": "물과 먹을 것만 준다", "cost": {"food": 3, "water": 3}, "result": "여행자는 절뚝이며 길을 떠났습니다."},
+			{"label": "모른 척한다", "result": "여행자는 혼자 길을 떠났습니다."},
+		],
+		"default": 1,
+	},
+	"cache": {
+		"title": "숲속의 창고", "weight": 2, "needs": ["lumberjack"],
+		"text": "나무꾼이 숲에서 반쯤 묻힌 창고를 찾았다. 녹슨 문이 꽉 닫혀 있다.",
+		"choices": [
+			{"label": "통나무를 지렛대 삼아 연다", "cost": {"wood": 10}, "gain": {"scrap": [25, 45]}, "gear_chance": {"tools": 0.3},
+				"result": "창고 문을 뜯어 열었습니다."},
+			{"label": "그냥 둔다", "result": "창고는 숲속에 그대로 남았습니다."},
+		],
+		"default": 1,
+	},
+	"leak": {
+		"title": "새는 지붕", "weight": 2, "needs": ["rain"],
+		"text": "빗물이 창고 지붕으로 새어 들어온다. 쌓아 둔 식량이 젖고 있다.",
+		"choices": [
+			{"label": "고철로 지붕을 막는다", "cost": {"scrap": 15}, "result": "지붕을 막았습니다. 식량은 무사합니다."},
+			{"label": "그냥 둔다", "lose": {"food": 8}, "result": "젖은 식량을 버렸습니다."},
+		],
+		"default": 0,
+	},
+}
+
+
 # --- 날씨 ---------------------------------------------------------------------
 
 ## 날씨는 이 길이(초)의 구간마다 정해진다. 하루(1440초 = 실제 24분)의 절반.

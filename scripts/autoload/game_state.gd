@@ -79,6 +79,14 @@ var nursery_trees: int = 0          # 식림지에 다 자라 서 있는 나무
 var minerals: Dictionary = {}
 ## 광물로 한 개량: id → 단계 (Defs.UPGRADES)
 var upgrades: Dictionary = {}
+## 결정 대기열: 플레이어가 고를 일 [{ "id": String(Defs.EVENTS), "until": float(이 elapsed 까지 안 고르면 기본 선택), "who": String }]
+var decisions: Array[Dictionary] = []
+## 마지막으로 정한 일의 결과 한 줄
+var last_decision_result := ""
+## 다음 결정할 일이 생길 때까지 남은 시간(초)
+var _event_timer := Defs.FIRST_EVENT_SECONDS
+## 자리를 비운 동안 저절로 정한 일 (요약에 보여 준다)
+var _decided_log: Array[String] = []
 
 ## 이번 계산 구간에서 비가 온 시간의 비율 (0~1)
 var _rain_share := 1.0
@@ -147,6 +155,8 @@ func new_game() -> void:
 	nursery_trees = 0
 	expeditions.clear()
 	reports.clear()
+	decisions.clear()
+	_event_timer = Defs.FIRST_EVENT_SECONDS
 	gear = {}
 	survivors.clear()
 	for n: String in ["민수", "지아", "순자 할머니"]:
@@ -1286,6 +1296,7 @@ func simulate(seconds: float) -> void:
 	_tick_nursery(seconds)
 	_tick_roles(seconds)
 	_tick_expeditions(seconds)
+	_tick_decisions(seconds)
 
 	_arrival_timer += seconds
 	while _arrival_timer >= Defs.ARRIVAL_SECONDS:
@@ -1540,14 +1551,27 @@ func dismiss_report(index: int) -> void:
 func _try_arrival() -> void:
 	if survivors.size() >= capacity() or starving:
 		return
+	var who := _free_name()
+	var role := _add_newcomer(who)
+	_notice("%s이(가) 마을에 합류했습니다.%s" % [who, " 나무꾼 일을 맡습니다." if role == "lumberjack" else ""])
+
+
+## 아직 마을에 없는 이름 하나 (방랑자 이벤트에서 기다리는 사람의 이름도 피한다)
+func _free_name() -> String:
 	var used := {}
 	for s in survivors:
 		used[s["name"]] = true
+	for d in decisions:
+		used[d.get("who", "")] = true
 	var pool: Array[String] = []
 	for n in Defs.SURVIVOR_NAMES:
 		if not used.has(n):
 			pool.append(n)
-	var who: String = pool.pick_random() if not pool.is_empty() else "생존자 %d" % (survivors.size() + 1)
+	return pool.pick_random() if not pool.is_empty() else "생존자 %d" % (survivors.size() + 1)
+
+
+## 새 식구를 들인다. 맡은 직업을 돌려준다.
+func _add_newcomer(who: String) -> String:
 	# 식구가 늘면 목재도 더 든다: 다섯 명에 한 명꼴로 나무꾼이 되도록, 모자라면 새 식구가 나무꾼을 맡는다 (직업은 언제든 바꿀 수 있다)
 	var loggers := 0
 	for s in survivors:
@@ -1557,7 +1581,223 @@ func _try_arrival() -> void:
 	survivors.append(_new_survivor(who, elapsed, role))
 	assign_jobs()
 	_arrivals_log.append(who)
-	_notice("%s이(가) 마을에 합류했습니다.%s" % [who, " 나무꾼 일을 맡습니다." if role == "lumberjack" else ""])
+	return role
+
+
+# --- 결정 이벤트 ----------------------------------------------------------------
+
+## 새 결정할 일이 생길 때가 되었는지 보고, 기한이 지난 일은 기본 선택지로 정한다.
+func _tick_decisions(seconds: float) -> void:
+	_event_timer -= seconds
+	if _event_timer <= 0.0:
+		_event_timer = randf_range(Defs.EVENT_GAP.x, Defs.EVENT_GAP.y)
+		_try_event()
+	var i := 0
+	while i < decisions.size():
+		if elapsed >= float(decisions[i]["until"]):
+			_decide(i, auto_choice(i), true)
+		else:
+			i += 1
+
+
+## 대기열에 자리가 있으면, 지금 생길 수 있는 일 가운데 하나를 고른다 (이미 기다리는 일과 같은 것은 빼고).
+func _try_event() -> void:
+	if decisions.size() >= Defs.DECISION_MAX:
+		return
+	var waiting := {}
+	for d in decisions:
+		waiting[d["id"]] = true
+	var pool: Array[String] = []
+	var total := 0
+	for id: String in Defs.EVENTS:
+		if not waiting.has(id) and _event_ready(id):
+			pool.append(id)
+			total += int(Defs.EVENTS[id]["weight"])
+	if pool.is_empty():
+		return
+	var pick := randi() % total
+	var chosen := pool[0]
+	for id in pool:
+		pick -= int(Defs.EVENTS[id]["weight"])
+		if pick < 0:
+			chosen = id
+			break
+	add_decision(chosen)
+
+
+## 결정할 일을 대기열에 넣는다 (시험할 때도 쓴다).
+func add_decision(id: String) -> void:
+	var d := {"id": id, "until": elapsed + Defs.DECISION_SECONDS, "who": ""}
+	if id == "wanderer":
+		d["who"] = _free_name()
+	decisions.append(d)
+	_notice("결정할 일: %s · 광장의 말풍선을 눌러 보세요." % Defs.EVENTS[id]["title"])
+
+
+func _event_ready(id: String) -> bool:
+	for need: String in Defs.EVENTS[id].get("needs", []):
+		match need:
+			"room":
+				if survivors.size() >= capacity():
+					return false
+			"rain":
+				if not is_raining():
+					return false
+			"people":
+				if _able_count() < 2:
+					return false
+			"lumberjack":
+				var found := false
+				for s in survivors:
+					if role_of(s) == "lumberjack" and not s.get("away", false):
+						found = true
+				if not found:
+					return false
+	return true
+
+
+## 결정할 일의 글 ({who} 를 이름으로 바꾼다)
+func decision_text(index: int, key := "text") -> String:
+	var d: Dictionary = decisions[index]
+	return String(Defs.EVENTS[d["id"]][key]).replace("{who}", String(d.get("who", "")))
+
+
+## 그 선택지를 고를 수 없는 이유. 고를 수 있으면 "".
+func choice_blocker(index: int, choice: int) -> String:
+	if index < 0 or index >= decisions.size():
+		return "없는 일"
+	var choices: Array = Defs.EVENTS[decisions[index]["id"]]["choices"]
+	if choice < 0 or choice >= choices.size():
+		return "없는 선택지"
+	var c: Dictionary = choices[choice]
+	var short: Dictionary = {}
+	for k: String in c.get("cost", {}):
+		if float(res.get(k, 0.0)) < float(c["cost"][k]):
+			short[k] = c["cost"][k]
+	if not short.is_empty():
+		return "%s 모자람" % ", ".join(PackedStringArray(short.keys().map(func(k: String) -> String: return Defs.RESOURCE_NAMES[k])))
+	for id: String in c.get("gear_cost", {}):
+		if gear_count(id) < int(c["gear_cost"][id]):
+			return "%s 없음" % Defs.GEAR[id]["name"]
+	if c.get("gear", {}).has("tools") and gear_count("tools") >= Defs.TOOLS_MAX:
+		return "연장 세트가 이미 넉넉함"
+	if c.get("join", false) and survivors.size() >= capacity():
+		return "잘 곳이 없음 (거처를 더 지으세요)"
+	if c.has("hurt") and _able_count() < 2:
+		return "보낼 사람이 없음"
+	return ""
+
+
+## 시간이 지났을 때 고를 선택지: 기본 선택지, 그것을 못 고르면 고를 수 있는 마지막 선택지
+func auto_choice(index: int) -> int:
+	var def: Dictionary = Defs.EVENTS[decisions[index]["id"]]
+	var pick := int(def.get("default", 0))
+	if choice_blocker(index, pick) == "":
+		return pick
+	for c in range((def["choices"] as Array).size() - 1, -1, -1):
+		if choice_blocker(index, c) == "":
+			return c
+	return (def["choices"] as Array).size() - 1
+
+
+## 플레이어가 선택지를 고른다.
+func choose(index: int, choice: int) -> bool:
+	if choice_blocker(index, choice) != "":
+		return false
+	_decide(index, choice, false)
+	_after_action()
+	return true
+
+
+## 선택지를 따르고 대기열에서 뺀다. 결과를 알림으로 보내고, 저절로 정한 것이면 요약에 남긴다.
+func _decide(index: int, choice: int, auto: bool) -> void:
+	var d: Dictionary = decisions[index]
+	decisions.remove_at(index)
+	var def: Dictionary = Defs.EVENTS[d["id"]]
+	var c: Dictionary = def["choices"][choice]
+	var who := String(d.get("who", ""))
+	var ok := _can_follow(c)
+	if not ok:
+		c = def["choices"][(def["choices"] as Array).size() - 1]   # 기한이 지났는데 어느 것도 못 고르면 마지막(아무것도 내지 않는) 것
+	_pay(c.get("cost", {}))
+	for id: String in c.get("gear_cost", {}):
+		gear[id] = gear_count(id) - int(c["gear_cost"][id])
+		if gear_count(id) <= 0:
+			gear.erase(id)
+	var got: PackedStringArray = []
+	for k: String in c.get("lose", {}):
+		var lost := minf(float(res.get(k, 0.0)), float(c["lose"][k]))
+		res[k] = float(res[k]) - lost
+		if lost >= 1.0:
+			got.append("%s -%d" % [Defs.RESOURCE_NAMES[k], int(lost)])
+	var text := String(c["result"])
+	if randf() < float(c.get("odds", 1.0)):
+		for k: String in Defs.RESOURCES:
+			if not c.get("gain", {}).has(k):
+				continue
+			var g: Variant = c["gain"][k]
+			var amount := randi_range(int(g[0]), int(g[1])) if g is Array else int(g)
+			res[k] = float(res[k]) + amount
+			got.append("%s +%d" % [Defs.RESOURCE_NAMES[k], amount])
+		var found: Dictionary = (c.get("gear", {}) as Dictionary).duplicate()
+		for id: String in c.get("gear_chance", {}):
+			if randf() < float(c["gear_chance"][id]):
+				found[id] = int(found.get(id, 0)) + 1
+		for id: String in Defs.GEAR_ORDER:
+			if found.has(id):
+				gear[id] = gear_count(id) + int(found[id])
+				got.append("%s +%d" % [Defs.GEAR[id]["name"], int(found[id])])
+		if randf() < float(c.get("mineral_chance", 0.0)):
+			var m := Defs.roll_mineral()
+			minerals[m] = int(minerals.get(m, 0)) + 1
+			got.append(Defs.MINERALS[m]["name"])
+		if c.get("join", false):
+			if who == "" or _name_taken(who):
+				who = _free_name()
+			_add_newcomer(who)
+	else:
+		var hurt_name := _hurt_someone(float(c.get("hurt", 0.0)))
+		text = String(c.get("fail", text)).replace("{hurt}", hurt_name)
+	text = text.replace("{who}", who)
+	if not got.is_empty():
+		text += " (%s)" % ", ".join(got)
+	_update_rates()
+	last_decision_result = text
+	if auto:
+		_decided_log.append("%s: %s" % [def["title"], c["label"]])
+		_notice("시간이 지나 저절로 정했습니다 — %s: %s. %s" % [def["title"], c["label"], text])
+	else:
+		_notice(text)
+
+
+## 그 선택지를 지금 따를 수 있는지 (자원·장비·잘 곳만 본다)
+func _can_follow(c: Dictionary) -> bool:
+	if not can_afford(c.get("cost", {})):
+		return false
+	for id: String in c.get("gear_cost", {}):
+		if gear_count(id) < int(c["gear_cost"][id]):
+			return false
+	return not (c.get("join", false) and survivors.size() >= capacity())
+
+
+func _name_taken(n: String) -> bool:
+	for s in survivors:
+		if s["name"] == n:
+			return true
+	return false
+
+
+## 마을에서 일할 수 있는 사람 하나를 골라 다치게 한다. 다친 사람 이름을 돌려준다.
+func _hurt_someone(amount: float) -> String:
+	var pool: Array[Dictionary] = []
+	for s in survivors:
+		if not s.get("away", false) and not s.get("sick", false):
+			pool.append(s)
+	if pool.is_empty() or amount <= 0.0:
+		return "누군가"
+	var s: Dictionary = pool.pick_random()
+	_hurt(s, amount)
+	return String(s["name"])
 
 
 func _pay(cost: Dictionary) -> void:
@@ -1601,6 +1841,8 @@ func save_game() -> void:
 		"nursery_trees": nursery_trees,
 		"minerals": minerals,
 		"upgrades": upgrades,
+		"decisions": decisions,
+		"event_timer": _event_timer,
 	}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file == null:
@@ -1693,6 +1935,11 @@ func load_game() -> bool:
 	for id: String in data.get("gear", {}):
 		if Defs.GEAR.has(id):
 			gear[id] = int(data["gear"][id])
+	decisions.clear()
+	for d: Dictionary in data.get("decisions", []):
+		if Defs.EVENTS.has(String(d.get("id", ""))) and decisions.size() < Defs.DECISION_MAX:
+			decisions.append({"id": String(d["id"]), "until": float(d.get("until", 0.0)), "who": String(d.get("who", ""))})
+	_event_timer = float(data.get("event_timer", randf_range(Defs.EVENT_GAP.x, Defs.EVENT_GAP.y)))
 	# 원정이 사라졌는데 떠난 것으로 남은 사람이 없게 한다
 	var traveling := {}
 	for e in expeditions:
@@ -1714,6 +1961,7 @@ func load_game() -> bool:
 func _apply_offline(seconds: float) -> void:
 	var before := res.duplicate()
 	_arrivals_log.clear()
+	_decided_log.clear()
 	_quiet = true
 	var remaining := seconds
 	while remaining > 0.0:
@@ -1726,4 +1974,4 @@ func _apply_offline(seconds: float) -> void:
 	var delta := {}
 	for k: String in Defs.RESOURCES:
 		delta[k] = float(res[k]) - float(before[k])
-	offline_summary = {"seconds": seconds, "delta": delta, "arrivals": _arrivals_log.duplicate()}
+	offline_summary = {"seconds": seconds, "delta": delta, "arrivals": _arrivals_log.duplicate(), "decided": _decided_log.duplicate()}

@@ -16,6 +16,8 @@ extends Control
 ## - _overlay: 화면 좌표로 그리는 글자 (건물 이름)
 
 signal building_clicked(id: int)
+## 광장 위의 결정 말풍선을 눌렀다
+signal decision_clicked
 ## 배치 모드가 시작되거나 끝났다 (창의 클릭 통과 영역을 다시 잡아야 한다)
 signal placement_changed
 ## 줌이나 위치가 바뀌었다 (창의 클릭 통과 영역을 다시 잡아야 한다)
@@ -84,6 +86,8 @@ var _shore := {}                     # 난로 칸 → 가장 가까운 물가 (�
 var _trek_paths := {}                # "목적지:out|in" → {at, path}: 원정대가 드나드는 길
 var _nursery_seen := 0               # 지난번에 본 식림지 나무 수 (줄면 쓰러지는 모습을 낸다)
 var _walkers := {}                   # 나무꾼·광부 이름 → {pos, t}: 다음 나무·바위·굴까지 걸어가는 중인 자리
+var _bubble_shown := false           # 결정 말풍선이 떠 있는지 (바뀌면 클릭 받는 영역을 다시 잰다)
+var _used_top := {}                  # 그림 → 실제로 칠해진 맨 윗줄 (그림 위쪽의 빈 여백을 건너뛴다)
 var _gather_seen := {}               # "tree"/"rock" → {id, pos}: 사라지면 그 자리에 먼지를 낸다
 
 var _back: Node2D
@@ -176,6 +180,9 @@ func _process(delta: float) -> void:
 func _on_state_changed() -> void:
 	var grew := GameState.campfire_level() != _wild_level   # 땅을 다시 그리면 _wild_level 이 맞춰지므로 먼저 본다
 	_calm_ticks += 1
+	if _bubble_shown != not GameState.decisions.is_empty():
+		_bubble_shown = not GameState.decisions.is_empty()
+		_rects_stale = true
 	if _bake_back() or _calm_ticks >= 10:  # 길을 깔거나 땅이 넓어졌을 수 있다. 건물이 그대로면 정렬과 영역도 그대로 둔다
 		# 그림만 바뀌는 일(폐건물을 치우는 단계 등)도 있으니 열 번에 한 번은 그냥 다시 잰다
 		_calm_ticks = 0
@@ -344,7 +351,23 @@ func content_rects() -> Array[Rect2]:
 			var r := _rect_to_screen(_sprite_rect(b)).intersection(view)
 			if r.has_area():
 				out.append(r)
+	var bubble := bubble_rect().grow(4.0).intersection(view)
+	if bubble.has_area():
+		out.append(bubble)
 	return out
+
+
+## 결정할 일이 있을 때 광장 위에 뜨는 말풍선의 자리 (화면 좌표). 없으면 빈 사각형.
+func bubble_rect() -> Rect2:
+	if GameState.decisions.is_empty():
+		return Rect2()
+	var b: Dictionary = GameState.buildings[0]
+	var tex := _building_tex(b)
+	if not _used_top.has(tex):
+		_used_top[tex] = tex.get_image().get_used_rect().position.y
+	var r := _sprite_rect(b)
+	var top := _to_screen(Vector2(r.get_center().x, r.position.y + float(_used_top[tex])))
+	return Rect2(roundf(top.x - 13.0), maxf(roundf(top.y - 30.0), 4.0), 26.0, 20.0)
 
 
 ## 패널을 띄울 기준 x (화면 좌표)
@@ -467,7 +490,9 @@ func _gui_input(event: InputEvent) -> void:
 					_pressed = false
 					if not _panning and event.button_index == MOUSE_BUTTON_LEFT:
 						var id := _building_at_point(event.position)
-						if id >= 0:
+						if bubble_rect().grow(4.0).has_point(event.position):
+							decision_clicked.emit()
+						elif id >= 0:
 							building_clicked.emit(id)
 					_panning = false
 				accept_event()
@@ -483,7 +508,10 @@ func _gui_input(event: InputEvent) -> void:
 				mouse_default_cursor_shape = Control.CURSOR_MOVE
 				return
 		_hovered = _building_at_point(event.position)
-		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _hovered >= 0 else Control.CURSOR_ARROW
+		var on_bubble := bubble_rect().grow(4.0).has_point(event.position)
+		if on_bubble:
+			_hovered = -1
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _hovered >= 0 or on_bubble else Control.CURSOR_ARROW
 
 
 func _notification(what: int) -> void:
@@ -1191,6 +1219,7 @@ func _draw_rain() -> void:
 func _draw_overlay() -> void:
 	if GameState.is_raining():
 		_draw_rain()
+	_draw_bubble()
 	if _place_type != "" or _panning or not GameState.buildings.has(_hovered):
 		return
 	var b: Dictionary = GameState.buildings[_hovered]
@@ -1202,6 +1231,31 @@ func _draw_overlay() -> void:
 	var pos := Vector2(r.get_center().x - 80.0, maxf(r.position.y - 4.0, 12.0))
 	_overlay.draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 12, 4, COL_OUTLINE)
 	_overlay.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 12, COL_LABEL)
+
+
+## 결정 말풍선: 크림색 풍선에 꼬리, 안에 느낌표(여러 개면 개수). 광장 건물 꼭대기 위에서 살짝 위아래로 흔들린다.
+func _draw_bubble() -> void:
+	var r := bubble_rect()
+	if not r.has_area() or _place_type != "":
+		return
+	r.position.y += roundf(sin(_time * 3.0) * 1.5)
+	var fill := Color(0.97, 0.93, 0.85)
+	var c := r.get_center()
+	var tail := PackedVector2Array([Vector2(c.x - 5, r.end.y - 2), Vector2(c.x + 4, r.end.y - 2), Vector2(c.x - 1, r.end.y + 6)])
+	var tail_line := PackedVector2Array([Vector2(c.x - 7, r.end.y - 2), Vector2(c.x + 6, r.end.y - 2), Vector2(c.x - 1, r.end.y + 9)])
+	_overlay.draw_colored_polygon(tail_line, COL_OUTLINE)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = COL_OUTLINE
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(6)
+	sb.draw(_overlay.get_canvas_item(), r)
+	_overlay.draw_colored_polygon(tail, fill)
+	var n := GameState.decisions.size()
+	var text := "!" if n == 1 else str(n)   # 여러 개면 개수
+	var font := get_theme_default_font()
+	var pos := Vector2(r.position.x, r.position.y + 15.0)
+	_overlay.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, Color(0.85, 0.36, 0.14))
 
 
 func _draw_placement() -> void:
