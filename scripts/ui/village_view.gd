@@ -853,6 +853,10 @@ func _draw_building(id: int) -> void:
 	elif id == _hovered and _place_type == "":
 		mod = Color(1.25, 1.2, 1.1)
 	var r := _sprite_rect(b)
+	if type == "bridge":   # 아직 숲 속에 있으면 둘레 숲처럼 어둡게
+		var wild := Defs.wild_distance(Vector2i(b["x"], b["y"]), GameState.campfire_level())
+		if wild > 0.0:
+			mod *= _wild_color(wild)
 	_main.draw_texture(_building_tex(b), r.position, mod)
 	if type == "cave" and id == int(GameState.gather_targets.get("rock", -1)):
 		_draw_cave_work(_building_base(b))

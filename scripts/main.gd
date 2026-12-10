@@ -626,8 +626,11 @@ func _open_building_panel(id: int) -> void:
 	var info := _label("")
 	box.add_child(info)
 	_panel_refs["info"] = info
-	if Defs.max_level(type) != 1:
-		var up := _panel_button("", func() -> void: GameState.upgrade(_panel_building))
+	if Defs.max_level(type) != 1 and not (type == "bridge" and GameState.bridge_fixed()):
+		var up := _panel_button("", func() -> void:
+			GameState.upgrade(_panel_building)
+			if GameState.buildings[_panel_building]["type"] == "bridge":
+				_open_building_panel(_panel_building))
 		box.add_child(up)
 		_panel_refs["upgrade"] = up
 	var repairs := {}
@@ -685,6 +688,8 @@ func _refresh_building_panel() -> void:
 	var def: Dictionary = Defs.BUILDINGS[type]
 	var leveled := Defs.max_level(type) != 1
 	(_panel_refs["title"] as Label).text = "%s  Lv.%d" % [def["name"], level] if leveled else String(def["name"])
+	if type == "bridge":
+		(_panel_refs["title"] as Label).text = "고친 다리" if level >= 2 else "무너진 다리"
 
 	var lines: PackedStringArray = []
 	if type == "campfire":
@@ -692,6 +697,11 @@ func _refresh_building_panel() -> void:
 		lines.append("연료 소모 %.1f/분" % (gs.fire_fuel() * 60.0))
 		lines.append("주변 수색: 고철 %.1f/분" % (Defs.CAMPFIRE_SCRAP_PER_LEVEL * level * gs.efficiency * 60.0))
 		lines.append(("통나무를 그대로 태우는 중 (목재가 두 배로 듦)" if gs.burning_wood else "불이 타는 중") if gs.fire_lit else "불이 꺼짐 — 생산 효율 절반")
+	if type == "bridge":
+		if level >= 2:
+			lines.append("건널 수 있습니다. 원정 시간 -%d%%" % int(Defs.BRIDGE_EXPEDITION * 100.0))
+		elif gs.campfire_level() < Defs.BRIDGE_LEVEL:
+			lines.append("마을 등급 %d부터 고칠 수 있습니다." % Defs.BRIDGE_LEVEL)
 	if type == "cave":
 		var miners: PackedStringArray = []
 		for s in gs.survivors:
@@ -725,6 +735,9 @@ func _refresh_building_panel() -> void:
 		var up: Button = _panel_refs["upgrade"]
 		up.text = "Lv.%d로 올리기  —  %s" % [level + 1, Defs.format_cost(cost)]
 		up.disabled = not gs.can_afford(cost)
+		if type == "bridge":
+			up.text = "다리 고치기  —  %s" % Defs.format_cost(cost)
+			up.disabled = up.disabled or gs.campfire_level() < Defs.BRIDGE_LEVEL
 
 
 # --- 원정 / 생존자 / 메뉴 -----------------------------------------------------

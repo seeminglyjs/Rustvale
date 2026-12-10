@@ -637,6 +637,16 @@ def prop_sprite(name, colors=12, contrast=1.25, shadow=True):
     return outline_alpha(im)
 
 
+def build_bridge():
+    """강 위의 다리 두 가지(무너진 것, 고친 것). 768px 렌더라 96px 폭으로 줄어든다.
+    강 한가운데(렌더의 (48, 54))가 그림 맨 아래에서 8px 위에 오도록 자른다 — 다리가 놓인 칸의 가운데."""
+    for name in ("bridge_broken", "bridge_fixed"):
+        cut = from_render(name, colors=14, contrast=1.3, sharpen=110)
+        im, _ = canvas(98, 32)
+        im.alpha_composite(cut.crop((0, 31, 96, 62)), (1, 1))
+        save(outline_alpha(im), name)
+
+
 def build_cave():
     """동굴 입구(2x2 칸). 다른 소품보다 크게 찍은 렌더라서 테두리에 맞춰 잘라 바닥에 놓는다."""
     for name in ("cave", "cave_1"):
@@ -1302,6 +1312,7 @@ def main():
     build_garden()
     build_woodpile()
     build_cave()
+    build_bridge()
     for item in ("log", "ore", "bucket"):          # 사람이 들고 나르는 짐
         cut = from_render("carry_" + item, colors=6, sharpen=60)
         cut = cut.crop(cut.getbbox())
