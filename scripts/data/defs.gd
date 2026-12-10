@@ -271,6 +271,13 @@ const RIVER_HALF := 1.25
 const RIVER_FETCH := 1.5
 
 
+## 다리가 놓인 칸: 처음 마을과 같은 높이에서 강 한가운데.
+const BRIDGE_CELL := Vector2i(17, -5)
+## 다리를 고칠 수 있는 마을 등급, 고친 다리가 줄여 주는 원정 시간
+const BRIDGE_LEVEL := 2
+const BRIDGE_EXPEDITION := 0.15
+
+
 ## 세로 위치 v(= x + y)에서 강 한가운데의 x - y
 static func river_center(v: float) -> float:
 	return RIVER_U + 2.4 * sin(v * 0.16 + 1.3) + 0.8 * sin(v * 0.41 + 4.0)
@@ -495,6 +502,17 @@ const BUILDINGS := {
 		"slots": 0,
 		"permanent": true,
 	},
+	"bridge": {
+		"name": "다리",
+		"desc": "강을 가로지르던 옛 다리. 가운데가 무너져 물에 처박혔다. 고치면 원정대가 강을 돌아가지 않아도 된다.",
+		"buildable": false,
+		"size": 1,
+		"cost": {"wood": 60, "scrap": 30},
+		"growth": 1.0,
+		"max_level": 2,
+		"slots": 0,
+		"permanent": true,
+	},
 	"rock": {
 		"name": "잔해 더미",
 		"desc": "광부가 깨면 고철이 나온다. 직접 치워도 되지만 덜 나온다.",
@@ -672,6 +690,8 @@ static func sprite_name(type: String, level: int) -> String:
 		return "campfire_base"
 	if type == "ruin":
 		return "ruin_1"
+	if type == "bridge":
+		return "bridge_broken" if level <= 1 else "bridge_fixed"
 	return type
 
 

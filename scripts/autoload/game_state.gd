@@ -129,6 +129,7 @@ func new_game() -> void:
 		var spot := find_spot("cave", Vector2i(c + 5, c - 5))
 		if spot.x > -9999:
 			_add_building("cave", 1, spot)
+	_ensure_bridge()
 	expeditions.clear()
 	reports.clear()
 	gear = {}
@@ -658,6 +659,8 @@ func upgrade(id: int) -> bool:
 	var cap := Defs.max_level(p["type"])
 	if cap > 0 and int(p["level"]) >= cap:
 		return false
+	if p["type"] == "bridge" and campfire_level() < Defs.BRIDGE_LEVEL:
+		return false  # 강까지 손이 닿아야 고친다
 	var cost := Defs.cost(p["type"], p["level"])
 	if not can_afford(cost):
 		return false
@@ -669,9 +672,23 @@ func upgrade(id: int) -> bool:
 	_after_action()
 	if id == 0:
 		notice.emit("마을 등급 %d! 땅이 넓어졌습니다." % p["level"])
+	elif p["type"] == "bridge":
+		notice.emit("다리를 고쳤습니다. 원정이 %d%% 빨라집니다." % int(Defs.BRIDGE_EXPEDITION * 100.0))
 	else:
 		notice.emit("%s Lv.%d" % [Defs.building_name(p["type"]), p["level"]])
 	return true
+
+
+## 강 위에 옛 다리가 하나 있게 한다 (새 게임, 다리가 생기기 전 저장 파일).
+func _ensure_bridge() -> void:
+	if _nearest_of("bridge") < 0:
+		_add_building("bridge", 1, Defs.BRIDGE_CELL)
+
+
+## 다리를 고쳤는지
+func bridge_fixed() -> bool:
+	var id := _nearest_of("bridge")
+	return id >= 0 and int(buildings[id]["level"]) >= 2
 
 
 func _add_building(type: String, level: int, cell: Vector2i) -> int:
@@ -1070,7 +1087,7 @@ func expedition_supplies(dest: String, count: int) -> Dictionary:
 func expedition_seconds(dest: String, count: int) -> float:
 	var base := float(Defs.EXPEDITIONS[dest]["minutes"]) * 60.0
 	var shod := mini(gear_count("boots"), count)
-	return base * (1.0 - Defs.BOOTS_BONUS * shod / float(maxi(count, 1)))
+	return base * (1.0 - Defs.BOOTS_BONUS * shod / float(maxi(count, 1))) * (1.0 - (Defs.BRIDGE_EXPEDITION if bridge_fixed() else 0.0))
 
 
 ## 보낼 수 없는 이유. 보낼 수 있으면 "".
@@ -1286,6 +1303,7 @@ func load_game() -> bool:
 		if not buildings.has(0):
 			return false
 		_rebuild_occupied()
+		_ensure_bridge()
 	survivors.clear()
 	for s: Dictionary in data["survivors"]:
 		var loaded := _new_survivor(String(s["name"]), float(s.get("joined", 0.0)), String(s.get("role", "worker")))

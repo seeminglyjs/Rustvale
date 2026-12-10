@@ -105,6 +105,7 @@ def M(name):
             "rock": lambda: material("rock", rock_nodes),
             "concrete": lambda: material("concrete", noisy((0.07, 0.07, 0.065), (0.20, 0.195, 0.18), 9.0)),
             "wood": lambda: material("wood", flat((0.20, 0.11, 0.05, 1))),
+            "oldwood": lambda: material("oldwood", noisy((0.035, 0.035, 0.025), (0.15, 0.115, 0.07), 16.0)),   # 비바람에 삭은 널
             "bark": lambda: material("bark", noisy((0.06, 0.035, 0.02), (0.19, 0.11, 0.055), 14.0)),
             "cut": lambda: material("cut", flat((0.30, 0.19, 0.085, 1))),
             "dark": lambda: material("dark", flat((0.0, 0.0, 0.0, 1))),
@@ -172,7 +173,7 @@ def cut_underground(objects):
     cut_away(objects, under)
 
 
-def render(name, n=2, ortho=2.8284, look_z=None, sun=4.2, sky=0.22):
+def render(name, n=2, ortho=2.8284, look_z=None, sun=4.2, sky=0.22, res=512):
     """n x n 칸의 아래 꼭짓점이 그림 맨 아래 가운데에 오도록 찍는다."""
     scene = bpy.context.scene
     bpy.ops.object.light_add(type="SUN", location=(0, 0, 5))       # 빛: 화면 왼쪽 위에서
@@ -201,8 +202,8 @@ def render(name, n=2, ortho=2.8284, look_z=None, sun=4.2, sky=0.22):
     scene.cycles.samples = 64
     scene.cycles.use_denoising = False
     scene.render.film_transparent = True
-    scene.render.resolution_x = 512
-    scene.render.resolution_y = 512
+    scene.render.resolution_x = res      # ortho 를 res / 512 배로 같이 키우면 같은 축척으로 더 넓게 찍힌다
+    scene.render.resolution_y = res
     scene.render.resolution_percentage = 100
     scene.view_settings.view_transform = "Standard"
     scene.render.image_settings.file_format = "PNG"
@@ -354,7 +355,64 @@ def carried(name):
     render("carry_" + name, n=1)
 
 
-JOBS = {"cave": cave, "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
+def bridge(fixed):
+    """강을 가로지르는 다리(화면에서 가로로 놓인다). 길이 4칸.
+    fixed=False: 무너진 옛 다리 — 양쪽 끝만 남고 가운데는 물에 처박혔다.
+    fixed=True: 고쳐서 건널 수 있는 다리 — 옛 널 사이에 새 널을 끼우고 난간 줄을 맸다.
+    원점(강 한가운데의 물 높이)은 그림에서 (48, 54)에 온다."""
+    reset()
+    turn = math.radians(45)
+    a, c = Vector((1, 1, 0)).normalized(), Vector((1, -1, 0)).normalized()
+
+    def P(along, across, z):
+        return tuple(a * along + c * across + Vector((0, 0, z)))
+
+    deck = 0.24
+    for end in (-1, 1):                                      # 양쪽 둑의 콘크리트 받침과 이끼 낀 돌
+        box(P(end * 1.92, 0, 0.10), (0.34, 0.86, 0.22), "concrete", rot_z=turn)
+        rock(P(end * 2.02, 0.44, 0.03), (0.13, 0.11, 0.09), 60 + end, sub=1)
+        rock(P(end * 1.80, -0.47, 0.03), (0.10, 0.10, 0.08), 70 + end, sub=1)
+    plank = 0.235
+    count = 16
+    for i in range(count):
+        along = (i - (count - 1) / 2) * plank
+        gone = not fixed and 4 <= i <= 11                    # 무너진 다리는 가운데 널이 없다
+        if gone:
+            continue
+        new = fixed and i in (4, 6, 7, 9, 10, 11)            # 고친 자리는 밝은 새 널
+        skew = ((i * 37) % 7 - 3) * 0.012
+        sag = 0.0 if fixed else (-0.05 if i in (3, 12) else 0.0)
+        box(P(along, skew, deck + sag), (plank * 0.9, 0.70 + ((i * 13) % 3) * 0.03, 0.045), "cut" if new else "oldwood",
+            rot=(0, 0.16 * (1 if i == 3 else -1) if sag else 0, turn))
+    for across in (-0.27, 0.27):                             # 널 밑의 들보
+        if fixed:
+            box(P(0, across, deck - 0.06), (3.7, 0.07, 0.08), "bark", rot_z=turn)
+        else:
+            for end in (-1, 1):
+                box(P(end * 1.33, across, deck - 0.06), (1.05, 0.07, 0.08), "bark", rot_z=turn)
+    posts = (-1.25, 0.0, 1.25) if fixed else (-1.25, 1.25)
+    for along in posts:                                      # 물에 박은 말뚝 (난간 기둥을 겸한다)
+        for across in (-0.39, 0.39):
+            cyl(P(along, across, 0.29), 0.05, 0.58, "bark", verts=8, cap="cut")
+    if fixed:
+        for across in (-0.39, 0.39):                         # 난간 줄
+            box(P(0, across, 0.50), (2.6, 0.025, 0.025), "rust", rot_z=turn)
+        for along in (-1.9, 1.9):
+            for across in (-0.39, 0.39):
+                cyl(P(along, across, 0.36), 0.045, 0.50, "bark", verts=8, cap="cut")
+                box(P(along * 0.83, across, 0.53), (0.68, 0.025, 0.025), "rust", rot=(0, 0.10 * (1 if along > 0 else -1), turn))
+    else:
+        wet = [box(P(-0.38, 0.05, 0.02), (0.95, 0.66, 0.05), "oldwood", rot=(0.10, -0.42, turn)),       # 물에 처박힌 상판
+               box(P(0.48, -0.12, -0.02), (0.60, 0.20, 0.05), "oldwood", rot=(-0.2, 0.30, turn + 0.5)),
+               box(P(0.20, 0.30, -0.01), (0.50, 0.16, 0.05), "bark", rot=(0.1, 0.18, turn - 0.7)),
+               cyl(P(0.05, -0.36, 0.12), 0.05, 0.50, "bark", rot=(0.5, 0.35, 0), verts=8, cap="cut"),  # 기울어진 말뚝
+               cyl(P(0.10, 0.40, 0.06), 0.05, 0.22, "bark", verts=8, cap="cut")]                       # 부러진 말뚝
+        cut_underground(wet)
+        box(P(-1.25, 0.39, 0.50), (0.9, 0.025, 0.025), "rust", rot=(0, 0.35, turn))                    # 끊어져 늘어진 난간 줄
+    render("bridge_fixed" if fixed else "bridge_broken", ortho=2.8284 * 1.5, look_z=0.30, res=768)
+
+
+JOBS = {"cave": cave, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
         "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
 only = sys.argv[sys.argv.index("--") + 2:]          # 이름을 주면 그것만 다시 찍는다
 for job in (only or JOBS):
