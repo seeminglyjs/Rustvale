@@ -265,9 +265,10 @@ LATIN = {
     "…": "...../...../...../...../...../...../#.#.#", "×": "...../#...#/.#.#./..#../.#.#./#...#/.....", "°": ".#./#.#/.#./.../.../.../...",
     "‘": ".#/#./#./../../../..", "’": ".#/.#/#./../../../..", "“": ".#.#/#.#./#.#./..../..../..../....", "”": ".#.#/.#.#/#.#./..../..../..../....",
     "▲": "...../..#../..#../.###./.###./#####/.....", "▼": "...../#####/.###./.###./..#../..#../.....", "★": "..#../..#../#####/.###./.###./#...#/.....",
+    "−": "...../...../...../#####/...../...../.....", "●": "...../.###./#####/#####/#####/.###./.....",
     "♥": "...../.#.#./#####/#####/.###./..#../.....", "✓": "...../....#/...#./#..#./.##../.#.../.....",
 }
-LATIN_TOP = 3          # 대문자·숫자의 첫 행이 놓이는 줄
+LATIN_TOP = 1          # 대문자·숫자의 첫 행이 놓이는 줄
 TALL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789?!%&@$#()[]{}/|" + chr(92)   # 한글 키에 맞춰 9행으로 늘이는 글자
 
 
@@ -276,10 +277,14 @@ def main():
     glyphs = []                                    # (code, 폭, 점들, 나아감)
     for ch, rows in LATIN.items():
         rows = rows.split("/")
-        if ch in TALL and len(rows) >= 7:          # 세로 획이 지나는 둘째·여섯째 행을 한 번씩 더 그려 7행 → 9행
-            rows = rows[:2] + [rows[1]] + rows[2:6] + [rows[5]] + rows[6:]
-        elif len(rows) <= 8:
-            rows = ["", ""] + rows                 # 늘이지 않는 기호는 두 줄 내려 기준선을 맞춘다
+        if ch in TALL and len(rows) >= 7:
+            # 7행으로 그린 것을 한글 키(11행)에 맞춰 늘인다: 세로 획만 지나는 행을 한 번씩 더 그린다.
+            twice = (0, 1, 3, 5) if ch.islower() else (1, 2, 4, 5)
+            rows = [r for k, r in enumerate(rows) for _ in range(2 if k in twice else 1)]
+        elif ch in ".,:;_…":
+            rows = [""] * 4 + rows                 # 기준선에 놓이는 것
+        elif ch not in "'\"^`°‘’“”":
+            rows = [""] * 2 + rows                 # 가운데 높이에 놓이는 것 (나머지는 맨 위)
         w = max(len(r) for r in rows)
         px = {(x, LATIN_TOP + y) for y, r in enumerate(rows) for x, c in enumerate(r) if c == "#"}
         glyphs.append((ord(ch), w, px, 4 if ch == " " else w + 1))
@@ -315,7 +320,7 @@ def main():
     # 미리 보기: 게임에 나오는 글 몇 줄
     sample = ["러스트베일 Rustvale 0123456789", "식량 19 -5.4 · 물 20 +8.0 · 고철 35 +3.0", "생존자 3/4 · 1일차 06시 · 비",
               "민수(남) · 함께한 지 0일 — 나무꾼 숙련 1단계", "앓아누워 쉬는 중 (일 능률 90%)", "다리를 고쳤습니다. 원정이 15% 빨라집니다.",
-              "빗물 수집기, 텃밭, 낚시터, 약초밭, 고철 작업장", "물 불 술 를 률 출발 월 훑 뷁 괜찮 않 없 읽 삶 넓 값 앉 닭 흙 솥 꽃 좋", "The quick brown fox jumps over the lazy dog!?"]
+              "빗물 수집기, 텃밭, 낚시터, 약초밭, 고철 작업장", "물 불 술 를 률 출발 월 훑 뷁 괜찮 않 없 읽 삶 넓 값 앉 닭 흙 솥 꽃 좋", "The quick brown fox jumps over the lazy dog!? ● − + × → ★ ✓ ♥"]
     table = {code: (w, px, adv) for code, w, px, adv in glyphs}
     im = Image.new("RGB", (420, len(sample) * LINE + 8), (30, 26, 24))
     for row, text in enumerate(sample):
