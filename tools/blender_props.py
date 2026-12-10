@@ -679,31 +679,6 @@ def garden_extra(stage):
     render("garden_extra_%d" % stage)
 
 
-def scrap_extra(kind):
-    """고철 작업장 그림에 덧붙이는 것. heap: 쌓아 둔 고철 더미. hoist: 쇠기둥 기중기에 매단 엔진 덩이."""
-    reset()
-    if kind == "heap":
-        for n in range(9):
-            a = n * 2.4
-            d = 0.14 + (n % 3) * 0.16
-            rock((math.cos(a) * d, math.sin(a) * d, 0.12 + (n % 4) * 0.09), (0.26, 0.21, 0.14), 600 + n, sub=1, rough=0.25,
-                 mat=("rust", "pot", "iron", "rust")[n % 4])
-        box((0.05, -0.10, 0.36), (0.90, 0.05, 0.05), "steel", rot=(0.2, 0.5, 0.7))      # 삐져나온 쇠파이프
-        box((-0.12, 0.08, 0.42), (0.50, 0.36, 0.03), "drum_olive", rot=(0.5, 0.3, 0.2))       # 함석 조각
-        cyl((0.44, -0.34, 0.14), 0.17, 0.10, "iron", rot=(0.4, 0.2, 0), verts=12)       # 타이어
-        cyl((-0.44, -0.30, 0.13), 0.10, 0.26, "copper", verts=9)                        # 구리 통
-    else:
-        box((0, 0, 0.03), (0.34, 0.34, 0.06), "iron")
-        box((0, 0, 0.70), (0.10, 0.10, 1.34), "gold")                                  # 기둥
-        box((0.26, 0, 1.34), (0.72, 0.09, 0.10), "gold")                               # 팔
-        box((0.14, 0, 1.16), (0.42, 0.03, 0.03), "iron", rot=(0, 0.75, 0))              # 버팀쇠
-        box((0.52, 0, 1.10), (0.015, 0.015, 0.42), "iron")                             # 사슬
-        box((0.52, 0, 0.74), (0.30, 0.24, 0.26), "pot")                                # 엔진 덩이
-        cyl((0.52, 0, 0.91), 0.05, 0.06, "steel", verts=8)
-        box((0.52, -0.125, 0.74), (0.16, 0.01, 0.12), "copper")
-    render("scrap_" + kind)
-
-
 def rounded_block(z0, z1, half, r, mat, grow=0.0, verts=20):
     """앞 모서리(카메라 쪽, +x -y)가 둥근 네모 기둥. grow 만큼 사방으로 키운다 (창 띠를 벽 밖으로 살짝 내밀 때)."""
     h, zc, d = half + grow, (z0 + z1) / 2, z1 - z0
@@ -1036,8 +1011,6 @@ for _st in (2, 3):
     for _fn in (woodpile, herb_garden, nursery, fishing_spot, rain_barrels):
         JOBS[staged(_fn.__name__, _st)] = lambda fn=_fn, st=_st: fn(st)
     JOBS["garden_extra_%d" % _st] = lambda st=_st: garden_extra(st)
-JOBS["scrap_heap"] = lambda: scrap_extra("heap")
-JOBS["scrap_hoist"] = lambda: scrap_extra("hoist")
 for _lv in range(1, 11):
     for _mode in ("day", "night", "off"):
         JOBS["plaza_%d_%s" % (_lv, _mode)] = lambda lv=_lv, mode=_mode: plaza(lv, mode)
