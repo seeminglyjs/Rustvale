@@ -1161,14 +1161,14 @@ func _tick_haulers(delta: float) -> void:
 				var t: Dictionary = targets[int(h["trip"]) % targets.size()]
 				h["trip"] = int(h["trip"]) + 1
 				h["to"] = t["pos"] + Vector2((int(h["trip"]) % 3 - 1) * 5.0, 0)
-				h["via"] = _bridge_route(h["pos"], h["to"])
+				h["via"] = _route(h["pos"], h["to"])
 				h["next"] = t["carry"]
 				h["phase"] = 1
 			1:  # 도착: 짐을 들고 돌아간다
 				h["carry"] = h["next"]
 				h["wait"] = 0.9
 				h["to"] = slot
-				h["via"] = _bridge_route(h["pos"], slot)
+				h["via"] = _route(h["pos"], slot)
 				h["phase"] = 2
 			2:  # 난로 옆에 내려놓는다
 				h["carry"] = ""
@@ -1370,17 +1370,22 @@ func _survivor_spots() -> Array[Dictionary]:
 			# 몸이 밑동에 겹치지 않게 한 걸음 떨어져서, 연장 끝이 밑동 옆구리에 닿는다. 굴은 입구로 들어간다.
 			var stand := at if in_cave else at + Vector2(-11.0 if left else 11.0, 2.0 + (k / 2) * 3.0)
 			# 다음 나무·바위·굴까지는 걸어서 간다 (강 건너면 다리로)
-			var w: Dictionary = _walkers.get(s["name"], {"pos": stand, "t": _time})
+			var w: Dictionary = _walkers.get(s["name"], {"pos": stand, "t": _time, "goal": stand, "path": []})
 			var dt := clampf(_time - float(w["t"]), 0.0, 0.1)
 			var here: Vector2 = w["pos"]
-			var route := _bridge_route(here, stand)
-			var bridge := _bridge_center()
-			var on_deck := bridge != Vector2.INF and absf(here.x - bridge.x) <= BRIDGE_HALF and absf(here.y - bridge.y - BRIDGE_DECK) < 3.0
-			var next: Vector2 = stand
-			if not route.is_empty():
-				next = route[1] if on_deck else route[0]
+			if w.get("goal", Vector2.INF) != stand:   # 일감이 바뀌었다: 건물·나무·물을 돌아가는 길을 새로 찾는다
+				w["goal"] = stand
+				w["path"] = _route(here, stand)
+			var path: Array = w.get("path", [])
+			var next: Vector2 = path[0] if not path.is_empty() else stand
 			var moved := here.move_toward(next, WALK_SPEED * dt)
-			_walkers[s["name"]] = {"pos": moved, "t": _time}
+			if moved == next and not path.is_empty():
+				path.pop_front()
+			w["pos"] = moved
+			w["t"] = _time
+			_walkers[s["name"]] = w
+			var bridge := _bridge_center()
+			var on_deck := bridge != Vector2.INF and absf(moved.x - bridge.x) <= BRIDGE_HALF and absf(moved.y - bridge.y - BRIDGE_DECK) < 3.0
 			if moved.distance_to(stand) > 0.5:
 				spot["pos"] = moved
 				spot["anim"] = "walk"
@@ -1432,6 +1437,85 @@ func _survivor_spots() -> Array[Dictionary]:
 		spot["pos"] = pos
 		out.append(spot)
 	return out
+
+
+func _cell_of(p: Vector2) -> Vector2i:
+	var a := p.x / HALF_W
+	var b := p.y / HALF_H
+	return Vector2i(floori((a + b) * 0.5), floori((b - a) * 0.5))
+
+
+func _cell_blocked(c: Vector2i) -> bool:
+	return Defs.is_water(c) or GameState.building_at(c) >= 0
+
+
+## from 에서 to 까지 걸어갈 때 거쳐 갈 점들 (to 는 넣지 않는다). 건물·나무·물이 있는 칸은 돌아가고,
+## 강 건너편이면 다리 양 끝을 거친다. 곧장 갈 수 있으면 빈 배열.
+func _route(from: Vector2, to: Vector2) -> Array:
+	var bridge := _bridge_route(from, to)
+	if not bridge.is_empty():
+		var out: Array = _land_route(from, bridge[0])
+		out.append(bridge[0])
+		out.append(bridge[1])
+		out.append_array(_land_route(bridge[1], to))
+		return out
+	return _land_route(from, to)
+
+
+func _land_route(from: Vector2, to: Vector2) -> Array:
+	var start := _cell_of(from)
+	var goal := _cell_of(to)
+	if start == goal:
+		return []
+	var prev := {start: start}
+	var queue: Array[Vector2i] = [start]
+	var head := 0
+	while head < queue.size() and head < 4000 and not prev.has(goal):
+		var c := queue[head]
+		head += 1
+		for step: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+			var nb := c + step
+			if prev.has(nb) or absi(nb.x - start.x) > 45 or absi(nb.y - start.y) > 45:
+				continue
+			if nb != goal and _cell_blocked(nb):
+				continue
+			prev[nb] = c
+			queue.append(nb)
+	if not prev.has(goal):
+		return []   # 길이 없다: 곧장 간다
+	var points: Array = []
+	var c: Vector2i = prev[goal]
+	while c != start:
+		points.push_front(Vector2((c.x - c.y) * HALF_W, (c.x + c.y + 1) * HALF_H))
+		c = prev[c]
+	# 막힌 칸을 스치지 않고 곧장 갈 수 있는 구간은 가운데 점을 뺀다 (지그재그로 걷지 않게)
+	var out: Array = []
+	var at := from
+	var i := 0
+	while i < points.size():
+		var far := -1
+		for j in range(points.size() - 1, i - 1, -1):
+			if _walkable_line(at, points[j], start, goal):
+				far = j
+				break
+		if far < 0:
+			far = i
+		if far == points.size() - 1 and _walkable_line(at, to, start, goal):
+			break
+		out.append(points[far])
+		at = points[far]
+		i = far + 1
+	return out
+
+
+## a 에서 b 까지 곧장 걸어도 막힌 칸을 밟지 않는지 (출발 칸과 도착 칸은 봐준다)
+func _walkable_line(a: Vector2, b: Vector2, start: Vector2i, goal: Vector2i) -> bool:
+	var n := maxi(int(a.distance_to(b) / 3.0), 1)
+	for k in n + 1:
+		var c := _cell_of(a.lerp(b, float(k) / n))
+		if c != start and c != goal and _cell_blocked(c):
+			return false
+	return true
 
 
 ## 원정대가 마을을 드나드는 길: 난로 앞에서 시작해, 다리를 고쳤으면 다리를 건너 강 너머로, 아니면 서쪽 숲으로.
