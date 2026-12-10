@@ -1453,10 +1453,16 @@ func _try_arrival() -> void:
 		if not used.has(n):
 			pool.append(n)
 	var who: String = pool.pick_random() if not pool.is_empty() else "생존자 %d" % (survivors.size() + 1)
-	survivors.append(_new_survivor(who, elapsed))
+	# 식구가 늘면 목재도 더 든다: 다섯 명에 한 명꼴로 나무꾼이 되도록, 모자라면 새 식구가 나무꾼을 맡는다 (직업은 언제든 바꿀 수 있다)
+	var loggers := 0
+	for s in survivors:
+		if role_of(s) == "lumberjack":
+			loggers += 1
+	var role := "lumberjack" if loggers * Defs.PEOPLE_PER_LUMBERJACK < survivors.size() + 1 else "worker"
+	survivors.append(_new_survivor(who, elapsed, role))
 	assign_jobs()
 	_arrivals_log.append(who)
-	_notice("%s이(가) 마을에 합류했습니다." % who)
+	_notice("%s이(가) 마을에 합류했습니다.%s" % [who, " 나무꾼 일을 맡습니다." if role == "lumberjack" else ""])
 
 
 func _pay(cost: Dictionary) -> void:
