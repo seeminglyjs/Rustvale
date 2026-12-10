@@ -980,6 +980,14 @@ func _open_menu_panel() -> void:
 	pin.button_pressed = get_window().always_on_top
 	pin.toggled.connect(func(on: bool) -> void: get_window().always_on_top = on)
 	box.add_child(pin)
+	var meds := CheckButton.new()
+	meds.text = "약 자동으로 주기"
+	meds.focus_mode = Control.FOCUS_NONE
+	meds.button_pressed = GameState.auto_medicine
+	meds.toggled.connect(func(on: bool) -> void:
+		GameState.auto_medicine = on
+		GameState.save_game())
+	box.add_child(meds)
 	box.add_child(_panel_button("띠 접기 (H)", set_collapsed.bind(true)))
 	box.add_child(_panel_button("게임 종료", _quit))
 	box.add_child(_panel_button("화면 처음 위치로 (Home)", func() -> void:
