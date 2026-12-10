@@ -679,6 +679,48 @@ def garden_extra(stage):
     render("garden_extra_%d" % stage)
 
 
+def wall_piece(kind):
+    """벽(1칸)의 조각. 게임이 이웃한 벽·문 쪽으로 반 칸짜리 조각을 이어 붙인다.
+    post: 가운데 기둥. xp/xn/yp/yn: 기둥에서 +x/-x/+y/-y 쪽 칸 끝까지 가는 반 칸짜리 울(함석과 널을 덧댄 것)."""
+    reset()
+    if kind == "post":
+        box((0, 0, 0.40), (0.13, 0.13, 0.80), "oldwood")
+        box((0, 0, 0.82), (0.17, 0.17, 0.05), "bark")
+    else:
+        along_x = kind[0] == "x"
+        sign = 1 if kind[1] == "p" else -1
+        def put(t, across, z, size_along, size_across, size_z, mat):       # t: 기둥에서 떨어진 거리
+            loc = (sign * t, across, z) if along_x else (across, sign * t, z)
+            size = (size_along, size_across, size_z) if along_x else (size_across, size_along, size_z)
+            box(loc, size, mat)
+        tin = kind in ("xp", "yn")                                          # 방향마다 재료를 달리해 이어 놓으면 누더기로 보인다
+        put(0.25, 0, 0.36, 0.50, 0.05, 0.62, "rust" if tin else "oldwood")   # 판
+        for n in range(4):                                                  # 함석 골 / 널 이음
+            put(0.07 + n * 0.125, 0, 0.36, 0.03, 0.065, 0.62, "iron" if tin else "wood")
+        put(0.25, 0, 0.66, 0.50, 0.08, 0.05, "wood")                        # 위 가로대
+        put(0.25, 0, 0.12, 0.50, 0.08, 0.05, "bark")                        # 아래 가로대
+        put(0.36, 0, 0.72, 0.10, 0.06, 0.10, "steel" if tin else "rust")    # 덧댄 조각
+    render("wall_" + kind, n=1)
+
+
+def gate(axis):
+    """출입문(1칸): 높은 기둥 둘에 가로대를 걸고, 문짝은 안쪽으로 열어 두었다. axis: 울이 이어지는 방향 (x 또는 y)."""
+    reset()
+    def put(along, across, z, size_along, size_across, size_z, mat, **kw):
+        loc = (along, across, z) if axis == "x" else (across, along, z)
+        size = (size_along, size_across, size_z) if axis == "x" else (size_across, size_along, size_z)
+        box(loc, size, mat, **kw)
+    for t in (-0.42, 0.42):
+        put(t, 0, 0.55, 0.14, 0.14, 1.10, "oldwood")                        # 기둥
+        put(t, 0, 1.12, 0.18, 0.18, 0.05, "bark")
+        put(t * 0.98, -0.24 if axis == "x" else 0.24, 0.36, 0.05, 0.44, 0.60, "wood")       # 열어 둔 문짝
+        put(t * 0.98, -0.24 if axis == "x" else 0.24, 0.50, 0.065, 0.44, 0.05, "iron")
+        put(t * 0.98, -0.24 if axis == "x" else 0.24, 0.20, 0.065, 0.44, 0.05, "iron")
+    put(0, 0, 1.00, 0.98, 0.09, 0.09, "bark")                               # 가로대
+    put(0, 0, 0.88, 0.40, 0.03, 0.14, "rust")                               # 매단 팻말
+    render("gate_" + axis, n=1)
+
+
 def rounded_block(z0, z1, half, r, mat, grow=0.0, verts=20):
     """앞 모서리(카메라 쪽, +x -y)가 둥근 네모 기둥. grow 만큼 사방으로 키운다 (창 띠를 벽 밖으로 살짝 내밀 때)."""
     h, zc, d = half + grow, (z0 + z1) / 2, z1 - z0
@@ -1007,6 +1049,10 @@ def rain_barrels(stage=1):
 
 JOBS = {"rain_barrels": rain_barrels, "cave": cave, "fishing_spot": fishing_spot, "kitchen": kitchen, "nursery": nursery, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
         "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
+for _k in ("post", "xp", "xn", "yp", "yn"):
+    JOBS["wall_" + _k] = lambda k=_k: wall_piece(k)
+JOBS["gate_x"] = lambda: gate("x")
+JOBS["gate_y"] = lambda: gate("y")
 for _st in (2, 3):
     for _fn in (woodpile, herb_garden, nursery, fishing_spot, rain_barrels):
         JOBS[staged(_fn.__name__, _st)] = lambda fn=_fn, st=_st: fn(st)

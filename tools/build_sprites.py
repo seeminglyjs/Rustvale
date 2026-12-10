@@ -704,6 +704,17 @@ def build_fishing_spot():
         save(Image.merge("RGBA", (*rgb.split(), alpha)), name)
 
 
+def build_wall():
+    """벽 조각과 출입문(1칸): 블렌더 렌더. 모두 같은 틀(48x56, 아래 가운데가 칸의 아래 꼭짓점)로 잘라 게임이 겹쳐 그린다."""
+    for name in ("wall_post", "wall_xp", "wall_xn", "wall_yp", "wall_yn", "gate_x", "gate_y"):
+        cut = from_render(name, colors=12, contrast=1.25, sharpen=80)
+        save(outline_alpha(cut.crop((8, 8, 56, 64))), name)
+    icon, _ = canvas(48, 56)                                   # 건설 메뉴용: 양쪽으로 이어진 벽 한 칸
+    for name in ("wall_xn", "wall_post", "wall_xp"):
+        icon.alpha_composite(Image.open(os.path.join(OUT, name + ".png")).convert("RGBA"))
+    save(icon, "wall")
+
+
 def build_bridge():
     """강 위의 다리 두 가지(무너진 것, 고친 것). 768px 렌더라 96px 폭으로 줄어든다.
     강 한가운데(렌더의 (48, 54))가 그림 맨 아래에서 8px 위에 오도록 자른다 — 다리가 놓인 칸의 가운데."""
@@ -1396,6 +1407,7 @@ def main():
     build_woodpile()
     build_cave()
     build_bridge()
+    build_wall()
     build_herb_garden()
     build_fishing_spot()
     build_kitchen()

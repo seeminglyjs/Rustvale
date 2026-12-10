@@ -256,6 +256,11 @@ func _building_base(b: Dictionary) -> Vector2:
 func _building_tex(b: Dictionary) -> Texture2D:
 	var type: String = b["type"]
 	var cell := Vector2i(b["x"], b["y"])
+	if type == "gate":
+		# 울이 이어지는 방향으로 선다: 양옆(x)에 벽이 없고 위아래(y)에 있으면 돌려 세운다
+		var along_x := _fence_at(cell + Vector2i(1, 0)) or _fence_at(cell + Vector2i(-1, 0))
+		var along_y := _fence_at(cell + Vector2i(0, 1)) or _fence_at(cell + Vector2i(0, -1))
+		return _tex("gate_y" if along_y and not along_x else "gate_x")
 	if type == "ruin":
 		return _tex("ruin_%d" % (1 + Defs.cell_hash(cell) % 2))
 	if type == "rock":
@@ -881,7 +886,14 @@ func _draw_building(id: int) -> void:
 		var dt := _time - float(_hit_time[id])
 		if dt < HIT_SHAKE:
 			jolt.x = roundf(sin(dt * 75.0) * 1.6 * (1.0 - dt / HIT_SHAKE))
-	_main.draw_texture(_building_tex(b), r.position + jolt, mod)
+	if type == "wall":
+		# 벽: 뒤쪽 이웃으로 가는 조각 → 기둥 → 앞쪽 이웃으로 가는 조각 순서로 그린다 (게임의 +y 는 그림의 -y 쪽)
+		var wc := Vector2i(b["x"], b["y"])
+		for piece: Array in [[Vector2i(-1, 0), "wall_xn"], [Vector2i(0, -1), "wall_yp"], [Vector2i.ZERO, "wall_post"], [Vector2i(1, 0), "wall_xp"], [Vector2i(0, 1), "wall_yn"]]:
+			if piece[0] == Vector2i.ZERO or _fence_at(wc + piece[0]):
+				_main.draw_texture(_tex(piece[1]), r.position, mod)
+	else:
+		_main.draw_texture(_building_tex(b), r.position + jolt, mod)
 	# 밤 불빛: 우리 건물의 창과 등불은 해 질 녘에 켜지고 새벽에 꺼진다 (폐건물은 캄캄한 채로). 화면을 어둡게 하는 색을 되돌려 환하게 그린다.
 	var dark := GameState.darkness()
 	if dark > 0.3 and NIGHT_LIT.has(type) and (type != "campfire" or GameState.fire_lit):
@@ -1467,7 +1479,16 @@ func _cell_of(p: Vector2) -> Vector2i:
 
 
 func _cell_blocked(c: Vector2i) -> bool:
-	return Defs.is_water(c) or GameState.building_at(c) >= 0
+	if Defs.is_water(c):
+		return true
+	var id: int = GameState.building_at(c)
+	return id >= 0 and not Defs.BUILDINGS[GameState.buildings[id]["type"]].get("walkable", false)   # 출입문은 지나다닌다
+
+
+## 그 칸에 벽이나 출입문이 있는지 (벽 조각을 그쪽으로 잇는다)
+func _fence_at(c: Vector2i) -> bool:
+	var id: int = GameState.building_at(c)
+	return id >= 0 and GameState.buildings[id]["type"] in ["wall", "gate"]
 
 
 ## from 에서 to 까지 걸어갈 때 거쳐 갈 점들 (to 는 넣지 않는다). 건물·나무·물이 있는 칸은 돌아가고,
