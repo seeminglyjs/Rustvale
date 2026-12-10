@@ -910,6 +910,31 @@ func _able_count() -> int:
 	return n
 
 
+## index 번째 생존자에게 약을 줄 수 있는지: 약이 있고, 마을에 있고, 지쳤거나 아프거나 앓아누웠을 때.
+func can_give_medicine(index: int) -> bool:
+	if index < 0 or index >= survivors.size() or gear_count("medicine") <= 0:
+		return false
+	var s: Dictionary = survivors[index]
+	return not s.get("away", false) and (s.get("sick", false) or health(s) < Defs.HEALTH_TIRED)
+
+
+## 약을 하나 써서 건강을 올린다. 앓아누운 사람은 일어날 만큼 나으면 바로 일어난다.
+func give_medicine(index: int) -> bool:
+	if not can_give_medicine(index):
+		return false
+	var s: Dictionary = survivors[index]
+	gear["medicine"] = gear_count("medicine") - 1
+	s["health"] = minf(health(s) + Defs.MEDICINE_HEAL, 100.0)
+	if s.get("sick", false) and health(s) >= Defs.HEALTH_BACK:
+		s["sick"] = false
+		_notice("%s이(가) 약을 먹고 자리에서 일어났습니다." % s["name"])
+	else:
+		_notice("%s에게 약을 주었습니다." % s["name"])
+	assign_jobs()
+	_after_action()
+	return true
+
+
 func _hurt(s: Dictionary, amount: float) -> void:
 	s["health"] = clampf(health(s) - amount, 0.0, 100.0)
 

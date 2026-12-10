@@ -562,7 +562,14 @@ const EXPEDITIONS := {
 		"desc": "선반 깊숙이 통조림과 생수가 남아 있다.",
 		"supplies": {"food": 3, "water": 4},
 		"loot": {"food": [18, 32], "water": [14, 26]},
-		"gear": {"backpack": 0.2},
+		"gear": {"backpack": 0.2, "medicine": 0.3},
+	},
+	"clinic": {
+		"name": "동네 의원", "kind": "supplies", "minutes": 40, "risk": 2, "level": 2,
+		"desc": "약장은 대부분 털렸지만 서랍과 창고에 약이 남아 있다.",
+		"supplies": {"food": 7, "water": 8},
+		"loot": {"water": [6, 14]},
+		"gear": {"medicine": 1.0},
 	},
 	"site": {
 		"name": "무너진 공사장", "kind": "materials", "minutes": 45, "risk": 2, "level": 2,
@@ -583,18 +590,21 @@ const EXPEDITIONS := {
 		"desc": "누군가 이미 다녀갔을지도 모른다. 남아 있다면 좋은 장비가 있다.",
 		"supplies": {"food": 18, "water": 20},
 		"loot": {"scrap": [30, 60], "fuel": [15, 30]},
-		"gear": {"backpack": 0.5, "boots": 0.6, "tools": 0.6},
+		"gear": {"backpack": 0.5, "boots": 0.6, "tools": 0.6, "medicine": 0.5},
 	},
 }
-const EXPEDITION_ORDER: Array[String] = ["junkyard", "mart", "site", "outdoor", "police"]
+const EXPEDITION_ORDER: Array[String] = ["junkyard", "mart", "clinic", "site", "outdoor", "police"]
 
 ## 장비. 누구에게 줄지 고르지 않아도 가진 만큼 알아서 쓴다.
 const GEAR := {
 	"backpack": {"name": "배낭", "desc": "원정에 메고 가면 그 사람이 가져오는 양 +20%"},
 	"boots": {"name": "튼튼한 신발", "desc": "원정대 모두가 신으면 걸리는 시간 -20%"},
 	"tools": {"name": "연장 세트", "desc": "마을 생산 +5% (5개까지)"},
+	"medicine": {"name": "약", "desc": "생존자 메뉴에서 아픈 사람에게 주면 건강 +45. 앓아누운 사람은 바로 일어난다. 쓰면 없어진다"},
 }
-const GEAR_ORDER: Array[String] = ["backpack", "boots", "tools"]
+const GEAR_ORDER: Array[String] = ["backpack", "boots", "tools", "medicine"]
+## 약 하나가 올려 주는 건강
+const MEDICINE_HEAL := 45.0
 const BACKPACK_BONUS := 0.2
 const BOOTS_BONUS := 0.2
 const TOOLS_BONUS := 0.05

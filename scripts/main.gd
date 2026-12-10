@@ -862,7 +862,7 @@ func _open_survivors_panel() -> void:
 	for i in gs.survivors.size():
 		var s: Dictionary = gs.survivors[i]
 		var role := gs.role_of(s)
-		sig.append("%s:%s:%d:%s:%s" % [s["name"], role, gs.role_level(s), s["away"], gs.health_of(s)[0]])
+		sig.append("%s:%s:%d:%s:%s:%s:%d" % [s["name"], role, gs.role_level(s), s["away"], gs.health_of(s)[0], gs.can_give_medicine(i), gs.gear_count("medicine")])
 		var days := int((gs.elapsed - float(s["joined"])) / GameState.SECONDS_PER_DAY)
 		var health: Array = gs.health_of(s)
 		box.add_child(HSeparator.new())
@@ -872,6 +872,11 @@ func _open_survivors_panel() -> void:
 		box.add_child(_label("%s 숙련 %d단계 (%s)\n%s" % [Defs.ROLES[role]["name"], gs.role_level(s), xp_text,
 				gs.activity_of(s)], Color.WHITE, 12))
 		box.add_child(_label("건강: %s" % health[0], COL_BAD if health[1] else COL_GOOD, 12))
+		if gs.can_give_medicine(i):
+			var med := _panel_button("약 주기  (건강 +%d, 남은 약 %d)" % [int(Defs.MEDICINE_HEAL), gs.gear_count("medicine")],
+					GameState.give_medicine.bind(i))
+			med.add_theme_font_size_override("font_size", 12)
+			box.add_child(med)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 3)
 		for r: String in Defs.ROLE_ORDER:
@@ -894,7 +899,7 @@ func _refresh_survivors_panel() -> void:
 	var gs := GameState
 	var sig: PackedStringArray = []
 	for s in gs.survivors:
-		sig.append("%s:%s:%d:%s:%s" % [s["name"], gs.role_of(s), gs.role_level(s), s["away"], gs.health_of(s)[0]])
+		sig.append("%s:%s:%d:%s:%s:%s:%d" % [s["name"], gs.role_of(s), gs.role_level(s), s["away"], gs.health_of(s)[0], gs.can_give_medicine(gs.survivors.find(s)), gs.gear_count("medicine")])
 	if "|".join(sig) != _panel_refs.get("signature", ""):
 		_open_survivors_panel.call_deferred()
 
