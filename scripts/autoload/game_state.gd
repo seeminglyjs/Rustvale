@@ -63,6 +63,8 @@ var expeditions: Array[Dictionary] = []
 var reports: Array[Dictionary] = []
 ## 가진 장비: id → 개수
 var gear: Dictionary = {}
+## 약초밭에서 다음 약 하나까지 쌓인 일(초)
+var herb_progress: float = 0.0
 ## 가진 희귀 광물: id → 개수 (Defs.MINERALS)
 var minerals: Dictionary = {}
 ## 광물로 한 개량: id → 단계 (Defs.UPGRADES)
@@ -130,6 +132,7 @@ func new_game() -> void:
 		if spot.x > -9999:
 			_add_building("cave", 1, spot)
 	_ensure_bridge()
+	herb_progress = 0.0
 	expeditions.clear()
 	reports.clear()
 	gear = {}
@@ -814,6 +817,8 @@ func assign_jobs() -> void:
 ## (목재를 연료로 다 바꿔 버리지 않게). 고철처럼 줄지 않는 것은 얼마든지 쌓는다.
 func _stocked(id: int) -> bool:
 	var def: Dictionary = Defs.BUILDINGS[buildings[id]["type"]]
+	if def.has("makes_gear"):
+		return gear_count(def["makes_gear"]) >= Defs.HERB_STOCK or float(res.get("water", 0.0)) <= 0.0
 	var days := _stock_days(id)
 	return days < INF and days >= (STOCK_DAYS_MADE if not def.get("consume", {}).is_empty() and def["produce"].has("fuel") else STOCK_DAYS)
 
@@ -826,6 +831,8 @@ func stock_days(k: String) -> float:
 
 ## 그 건물이 만드는 것이 지금 며칠치 쌓여 있는지 (여러 가지를 만들면 가장 적은 것). 쓰이지 않는 것만 만들면 아주 큰 값.
 func _stock_days(id: int) -> float:
+	if Defs.BUILDINGS[buildings[id]["type"]].has("makes_gear"):
+		return float(gear_count(Defs.BUILDINGS[buildings[id]["type"]]["makes_gear"]))   # 약 하나를 하루치로 친다
 	var days := INF
 	for k: String in Defs.BUILDINGS[buildings[id]["type"]].get("produce", {}):
 		days = minf(days, stock_days(k))
@@ -908,6 +915,35 @@ func _able_count() -> int:
 		if not s.get("away", false) and not s.get("sick", false):
 			n += 1
 	return n
+
+
+## 약초밭에서 일하는 사람 수만큼 일이 쌓여 약이 된다.
+func _tick_herbs(seconds: float) -> void:
+	var power := herb_power()
+	if power <= 0.0:
+		return
+	herb_progress += power * seconds
+	while herb_progress >= Defs.HERB_SECONDS:
+		herb_progress -= Defs.HERB_SECONDS
+		gear["medicine"] = gear_count("medicine") + 1
+		_notice("약초밭에서 약을 하나 만들었습니다. (가진 약 %d)" % gear_count("medicine"))
+		if gear_count("medicine") >= Defs.HERB_STOCK:
+			herb_progress = 0.0
+			assign_jobs()
+			break
+
+
+## 지금 약초밭에서 약을 만드는 빠르기 (일꾼 한 명이 제 능률로 일하면 1)
+func herb_power() -> float:
+	if gear_count("medicine") >= Defs.HERB_STOCK or float(res.get("water", 0.0)) <= 0.0:
+		return 0.0
+	var power := 0.0
+	for s in survivors:
+		if s["away"] or is_sick(s) or not buildings.has(s["job"]):
+			continue
+		if Defs.BUILDINGS[buildings[s["job"]]["type"]].has("makes_gear"):
+			power += health_work(s) * efficiency
+	return power
 
 
 ## index 번째 생존자에게 약을 줄 수 있는지: 약이 있고, 마을에 있고, 지쳤거나 아프거나 앓아누웠을 때.
@@ -1006,6 +1042,7 @@ func simulate(seconds: float) -> void:
 		_notice("식량이나 물이 바닥났습니다.")
 
 	_tick_health(seconds)
+	_tick_herbs(seconds)
 	_tick_roles(seconds)
 	_tick_expeditions(seconds)
 
@@ -1277,6 +1314,7 @@ func save_game() -> void:
 		"expeditions": expeditions,
 		"reports": reports,
 		"gear": gear,
+		"herb_progress": herb_progress,
 		"minerals": minerals,
 		"upgrades": upgrades,
 	}
@@ -1361,6 +1399,7 @@ func load_game() -> bool:
 	for id: String in data.get("upgrades", {}):
 		if Defs.UPGRADES.has(id):
 			upgrades[id] = clampi(int(data["upgrades"][id]), 0, int(Defs.UPGRADES[id]["max"]))
+	herb_progress = float(data.get("herb_progress", 0.0))
 	gear = {}
 	for id: String in data.get("gear", {}):
 		if Defs.GEAR.has(id):

@@ -106,6 +106,11 @@ def M(name):
             "concrete": lambda: material("concrete", noisy((0.07, 0.07, 0.065), (0.20, 0.195, 0.18), 9.0)),
             "wood": lambda: material("wood", flat((0.20, 0.11, 0.05, 1))),
             "oldwood": lambda: material("oldwood", noisy((0.035, 0.035, 0.025), (0.15, 0.115, 0.07), 16.0)),   # 비바람에 삭은 널
+            "soil": lambda: material("soil", noisy((0.035, 0.022, 0.014), (0.10, 0.065, 0.04), 22.0)),
+            "herb": lambda: material("herb", noisy((0.04, 0.16, 0.04), (0.20, 0.40, 0.09), 9.0)),
+            "sage": lambda: material("sage", noisy((0.10, 0.20, 0.17), (0.26, 0.38, 0.32), 9.0)),          # 잿빛 도는 약초
+            "bloom": lambda: material("bloom", flat((0.30, 0.12, 0.55, 1))),                        # 연보라 꽃
+            "dried": lambda: material("dried", noisy((0.16, 0.13, 0.05), (0.30, 0.26, 0.10), 12.0)),      # 말린 약초
             "bark": lambda: material("bark", noisy((0.06, 0.035, 0.02), (0.19, 0.11, 0.055), 14.0)),
             "cut": lambda: material("cut", flat((0.30, 0.19, 0.085, 1))),
             "dark": lambda: material("dark", flat((0.0, 0.0, 0.0, 1))),
@@ -412,7 +417,36 @@ def bridge(fixed):
     render("bridge_fixed" if fixed else "bridge_broken", ortho=2.8284 * 1.5, look_z=0.30, res=768)
 
 
-JOBS = {"cave": cave, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
+def herb_garden():
+    """약초밭(2x2 칸): 판자를 두른 두둑 세 줄에 약초가 포기포기 자라고, 뒤쪽 말림대에 약초 다발이 걸려 있다.
+    가운데 줄은 잿빛 잎에 연보라 꽃이 피는 약초라 텃밭(곡식·채소)과 한눈에 구별된다."""
+    reset()
+    box((0, 0, 0.09), (1.70, 1.70, 0.18), "wood")                       # 판자 테두리
+    box((0, 0, 0.11), (1.50, 1.50, 0.18), "soil")                       # 흙
+    for row in range(3):
+        y = 0.46 - row * 0.46
+        box((0, y, 0.215), (1.40, 0.24, 0.04), "soil")                  # 두둑
+        for col in range(4):
+            x = -0.51 + col * 0.34 + ((row * 3 + col) % 3 - 1) * 0.02
+            kind = "sage" if row == 1 else "herb"
+            tall = 0.10 + ((row * 5 + col * 7) % 3) * 0.02
+            for k, (dx, dy, size) in enumerate(((0, 0, 1.0), (0.07, 0.04, 0.7), (-0.07, -0.03, 0.75))):   # 잎 뭉치 셋이 한 포기
+                rock((x + dx, y + dy, 0.22 + tall * size), (0.075 * size + 0.02, 0.075 * size + 0.02, tall * size),
+                     row * 10 + col + k * 100, sub=2, rough=0.35, mat=kind)
+            if kind == "sage":                                          # 연보라 꽃대
+                box((x, y, 0.22 + tall * 2 + 0.07), (0.05, 0.05, 0.10), "bloom")
+                box((x + 0.09, y - 0.05, 0.22 + tall * 2 + 0.01), (0.04, 0.04, 0.07), "bloom")
+    for x in (-0.78, 0.78):                                             # 말림대 기둥
+        box((x, 0.80, 0.47), (0.07, 0.07, 0.94), "bark")
+    box((0, 0.80, 0.92), (1.70, 0.06, 0.06), "bark")                    # 가로대
+    for i in range(5):                                                  # 거꾸로 매단 약초 다발
+        x = -0.54 + i * 0.27
+        long = 0.26 + (i * 3 % 4) * 0.03
+        cyl((x, 0.80, 0.89 - long / 2), 0.065, long, "dried" if i % 2 else "herb", verts=7)
+    render("herb_garden", ortho=2.36)
+
+
+JOBS = {"cave": cave, "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
         "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
 only = sys.argv[sys.argv.index("--") + 2:]          # 이름을 주면 그것만 다시 찍는다
 for job in (only or JOBS):
