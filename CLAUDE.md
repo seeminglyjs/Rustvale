@@ -31,4 +31,5 @@
 ## 그림 다시 만들기
 
 - 스프라이트: `python -I tools/build_sprites.py` → `godot --path . --import`
+- 글꼴: `python -I tools/build_font.py` → `godot --path . --import` (`rustvale.fnt.import` 의 `scaling_mode=1` 은 그대로 둔다)
 - 설계 문서는 `docs/GDD.md`. 규칙이나 수치를 바꾸면 같이 고친다.
