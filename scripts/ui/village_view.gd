@@ -1,87 +1,419 @@
 class_name VillageView
 extends Control
-## 띠 아래쪽의 마을(땅, 건물, 생존자)을 직접 그리고, 칸 클릭을 알린다.
-## 좌표는 논리 픽셀. 0번 칸(모닥불)이 가운데, 홀수 칸은 오른쪽, 짝수 칸은 왼쪽으로 뻗어 나간다.
+## 아이소메트릭 마을(땅 타일, 건물, 생존자)과 그 바깥의 숲을 그리고,
+## 줌·이동, 건물 클릭, 드래그 앤 드롭 배치를 처리한다.
+##
+## 좌표는 두 가지다.
+## - 세계 좌표: 칸 (0, 0) 의 위쪽 꼭짓점이 원점. 격자 규칙은 Defs 참고.
+## - 화면 좌표: 이 컨트롤 안의 논리 픽셀. 화면 = _anchor() + (세계 - _cam) * _zoom.
+## 그림은 res://assets/sprites 의 PNG. 물체 스프라이트는
+## "이미지 아래쪽 가운데 = 차지하는 칸들의 맨 아래 꼭짓점"으로 맞춰져 있다.
+##
+## 그리기는 네 겹으로 나눈다. 뒤·앞 겹은 바뀔 때만 다시 그리고, 가운데 겹만 매 프레임 그린다.
+## - _back:  땅 타일 + 바깥 숲(땅 뒤쪽과 옆쪽)
+## - _main:  건물, 생존자, 땅 가장자리에 붙은 숲 (기준 y 순서로 섞어 그린다), 배치 미리보기
+## - _front: 땅 앞쪽(아래쪽)의 숲
+## - _overlay: 화면 좌표로 그리는 글자 (건물 이름)
 
-signal plot_clicked(plot: int)
+signal building_clicked(id: int)
+## 배치 모드가 시작되거나 끝났다 (창의 클릭 통과 영역을 다시 잡아야 한다)
+signal placement_changed
+## 줌이나 위치가 바뀌었다 (창의 클릭 통과 영역을 다시 잡아야 한다)
+signal view_changed
 
-const GROUND_H := 18.0
-const PLOT_W := 112.0
-const EMPTY_PLOT_H := 36.0
+const HALF_W := Defs.TILE_W / 2
+const HALF_H := Defs.TILE_H / 2
+## 줌 1 일 때 땅의 가운데가 놓이는 높이 (컨트롤 아래쪽에서부터)
+const ANCHOR_FROM_BOTTOM := 104.0
+## 사람 그림(키 24px)은 세계 그림보다 촘촘하다. 세계 단위로는 PERSON_SCALE 배로 그리고,
+## 대신 기본 배율을 그만큼 키워서(1.5) 기본 화면에서 사람이 픽셀 그대로 보이게 한다.
+## 사람 키는 세계 단위로 16px쯤: 나무의 1/3, 집의 1/5쯤이다.
+const PERSON_SCALE := 2.0 / 3.0
+const ZOOM_STEPS: Array[float] = [0.75, 1.125, 1.5, 2.25, 3.0, 4.5]
+const DEFAULT_ZOOM_INDEX := 2
+## 끌어 놓기·화면 끌기로 볼 최소 이동 거리
+const DRAG_THRESHOLD := 12.0
+const PAN_THRESHOLD := 5.0
+const FIRE_FRAMES := 30
+const FIRE_FPS := 10.0
+const SMOKE_PUFFS := 7
+## 사람 시트: 32x32 칸이 가로 10칸(서기 2, 걷기 4, 작업 4), 세로 4줄(앞·뒤·오른쪽·왼쪽).
+const PERSON_SIZE := Vector2(32, 32)
+const PERSON_FEET := Vector2(16, 30)
+const FACE_FRONT := 0
+const FACE_BACK := 1
+const FACE_RIGHT := 2
+const FACE_LEFT := 3
+const WORK_FPS := 6.0
+const WORK_SLOTS := 7  # 작업 4장 뒤에 숨 고르는 3칸
+const WORK_HIT_FRAME := 1
+## 임펙트(pixelfx): 장 수, 한 장 크기, 기준점
+const FX := {
+	"fx_spark": {"frames": 8, "size": Vector2(68, 40), "pivot": Vector2(22, 32), "fps": 15.0},
+	"fx_thud": {"frames": 14, "size": Vector2(64, 44), "pivot": Vector2(32, 36), "fps": 15.0},
+	"fx_poof": {"frames": 14, "size": Vector2(56, 46), "pivot": Vector2(28, 40), "fps": 10.0},
+}
+const HAIR_COLORS: Array[Color] = [Color(0.3, 0.2, 0.15), Color(0.16, 0.14, 0.14), Color(0.62, 0.42, 0.22),
+		Color(0.85, 0.78, 0.7), Color(0.72, 0.3, 0.18)]
+## 땅 가장자리에서 이 거리 안의 숲은 건물과 겹칠 수 있어 가운데 겹에서 순서를 맞춰 그린다
+const EDGE_RANGE := 4.0
 
-const COL_GROUND := Color(0.29, 0.2, 0.15, 0.96)
-const COL_GROUND_EDGE := Color(0.55, 0.33, 0.2)
-const COL_LABEL := Color(0.93, 0.88, 0.8)
-const COL_OUTLINE := Color(0.08, 0.06, 0.05, 0.85)
-const COL_HOVER := Color(1.0, 0.75, 0.4, 0.9)
+const COL_OK := Color(0.55, 0.9, 0.45, 0.5)
+const COL_BAD := Color(0.95, 0.35, 0.3, 0.5)
+const COL_LABEL := Color(0.97, 0.93, 0.85)
+const COL_OUTLINE := Color(0.08, 0.06, 0.05)
 
+var _textures := {}
 var _hovered := -1
 var _time := 0.0
+var _fx: Array[Dictionary] = []      # 지금 재생 중인 임펙트 {name, pos, start}
+var _hit_cycle := {}                 # 생존자 이름 → 마지막으로 임펙트를 낸 작업 회차
+var _gather_seen := {}               # "tree"/"rock" → {id, pos}: 사라지면 그 자리에 먼지를 낸다
+
+var _back: Node2D
+var _main: Node2D
+var _front: Node2D
+var _overlay: Node2D
+
+var _zoom_index := DEFAULT_ZOOM_INDEX
+var _zoom := ZOOM_STEPS[DEFAULT_ZOOM_INDEX]
+var _cam := Vector2.ZERO
+
+# 숲 캐시 (모닥불 레벨이 바뀌면 다시 만든다)
+var _wild_level := -1
+var _wild_tiles: Array[Dictionary] = []   # { pos, tex, mod }
+var _wild_blobs: Array[Dictionary] = []   # 타일 위 얼룩 (흙 자리, 짙은 풀)
+var _wild_tufts: Array[Dictionary] = []   # 풀 뭉치, 돌멩이
+var _ponds: Array[Dictionary] = []        # 연못 그림 { tex, pos, mod }
+var _wild_back: Array[Dictionary] = []    # { y, pos, tex, mod }  기준 y 순서
+var _wild_edge: Array[Dictionary] = []
+var _wild_front: Array[Dictionary] = []
+
+# 화면 끌기
+var _press_pos := Vector2.ZERO
+var _pressed := false
+var _panning := false
+
+# 배치 모드: 새로 짓기(_place_move < 0) 또는 옮기기
+var _place_type := ""
+var _place_move := -1
+var _place_start := Vector2.ZERO
+var _place_dragged := false
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents = true
+	_back = _add_layer(_draw_back)
+	_main = _add_layer(_draw_main)
+	_front = _add_layer(_draw_front)
+	_overlay = _add_layer(_draw_overlay)
+	_cam = _home()
+	resized.connect(_apply_view)
+	GameState.changed.connect(_on_state_changed)
+	_apply_view()
+
+
+## 그리는 층은 Node2D 로 둔다. 크기 없는 Control 은 위치가 화면 밖(음수)으로 나가면 통째로 그려지지 않는다.
+func _add_layer(draw_func: Callable) -> Node2D:
+	var layer := Node2D.new()
+	layer.draw.connect(draw_func)
+	add_child(layer)
+	return layer
 
 
 func _process(delta: float) -> void:
 	_time += delta
-	queue_redraw()
+	_main.queue_redraw()
+	_overlay.queue_redraw()
 
 
-# --- 배치 ------------------------------------------------------------------
-
-func ground_top() -> float:
-	return size.y - GROUND_H
-
-
-func plot_center_x(plot: int) -> float:
-	var step := 0
-	if plot > 0:
-		step = (plot + 1) / 2 if plot % 2 == 1 else -(plot / 2)
-	return size.x * 0.5 + step * PLOT_W
+func _on_state_changed() -> void:
+	_back.queue_redraw()  # 길을 깔거나 땅이 넓어졌을 수 있다
+	if GameState.campfire_level() != _wild_level:
+		_front.queue_redraw()
+		view_changed.emit()
 
 
-func _plot_height(plot: int) -> float:
-	if GameState.plots.has(plot):
-		var def: Dictionary = Defs.BUILDINGS[GameState.plots[plot]["type"]]
-		return maxf(float(def["height"]) + 18.0, 40.0)
-	return EMPTY_PLOT_H
+func _tex(sprite: String) -> Texture2D:
+	if not _textures.has(sprite):
+		_textures[sprite] = load("res://assets/sprites/%s.png" % sprite)
+	return _textures[sprite]
 
 
-## 열린 칸들의 클릭 영역 (땅 위 부분). 클릭 통과 영역 계산에도 쓴다.
-func plot_rects() -> Dictionary:
-	var out := {}
-	var g := ground_top()
-	for i in GameState.unlocked_plots():
-		var cx := plot_center_x(i)
-		if cx - PLOT_W * 0.5 < 0.0 or cx + PLOT_W * 0.5 > size.x:
-			continue  # 화면 밖 칸은 나중에 스크롤로 다룬다
-		var h := _plot_height(i)
-		out[i] = Rect2(cx - PLOT_W * 0.5 + 4.0, g - h, PLOT_W - 8.0, h)
+func building_texture(type: String, level: int) -> Texture2D:
+	return _tex(Defs.sprite_name(type, level))
+
+
+# --- 줌과 위치 ---------------------------------------------------------------
+
+func _anchor() -> Vector2:
+	return Vector2(roundf(size.x * 0.5), size.y - ANCHOR_FROM_BOTTOM)
+
+
+## 처음 보는 자리: 모닥불이 있는 땅 한가운데
+func _home() -> Vector2:
+	return Vector2(0, Defs.LAND_CENTER_V * HALF_H + HALF_H * 0.5)
+
+
+func _to_screen(world: Vector2) -> Vector2:
+	return _anchor() + (world - _cam) * _zoom
+
+
+func _to_world(screen: Vector2) -> Vector2:
+	return (screen - _anchor()) / _zoom + _cam
+
+
+func _rect_to_screen(r: Rect2) -> Rect2:
+	return Rect2(_to_screen(r.position), r.size * _zoom)
+
+
+func get_zoom() -> float:
+	return _zoom
+
+
+## 줌을 한 단계 바꾼다 (steps > 0 이면 확대). pivot(화면 좌표) 아래의 지점이 그대로 있도록 위치를 맞춘다.
+func zoom_by(steps: int, pivot: Vector2) -> void:
+	var index := clampi(_zoom_index + steps, 0, ZOOM_STEPS.size() - 1)
+	if index == _zoom_index:
+		return
+	var world := _to_world(pivot)
+	_zoom_index = index
+	_zoom = ZOOM_STEPS[index]
+	_cam = world - (pivot - _anchor()) / _zoom
+	_apply_view()
+
+
+func reset_view() -> void:
+	_zoom_index = DEFAULT_ZOOM_INDEX
+	_zoom = ZOOM_STEPS[_zoom_index]
+	_cam = _home()
+	_apply_view()
+
+
+func _apply_view() -> void:
+	# 땅과 둘레 숲 밖으로는 나가지 않는다
+	var bounds := _content_world_rect()
+	_cam = _cam.clamp(bounds.position, bounds.end)
+	var offset := (_anchor() - _cam * _zoom).round()
+	for layer: Node2D in [_back, _main, _front]:
+		layer.position = offset
+		layer.scale = Vector2(_zoom, _zoom)
+	view_changed.emit()
+
+
+# --- 좌표 (세계) --------------------------------------------------------------
+
+## 칸의 위쪽 꼭짓점 (세계 좌표)
+func _cell_world(cell: Vector2i) -> Vector2:
+	return Vector2((cell.x - cell.y) * HALF_W, (cell.x + cell.y) * HALF_H)
+
+
+## 화면 좌표 p 아래의 칸
+func cell_at(p: Vector2) -> Vector2i:
+	var q := _to_world(p)
+	var a := q.x / HALF_W
+	var b := q.y / HALF_H
+	return Vector2i(floori((a + b) * 0.5), floori((b - a) * 0.5))
+
+
+## 칸의 가운데 (화면 좌표)
+func cell_center(cell: Vector2i) -> Vector2:
+	return _to_screen(_cell_world(cell) + Vector2(0, HALF_H))
+
+
+## 건물이 차지하는 칸들의 맨 아래 꼭짓점 (스프라이트 기준점)
+func _base_point(cell: Vector2i, n: int) -> Vector2:
+	return _cell_world(cell + Vector2i(n - 1, n - 1)) + Vector2(0, Defs.TILE_H)
+
+
+func _building_base(b: Dictionary) -> Vector2:
+	return _base_point(Vector2i(b["x"], b["y"]), Defs.building_size(b["type"]))
+
+
+func _building_tex(b: Dictionary) -> Texture2D:
+	var type: String = b["type"]
+	var cell := Vector2i(b["x"], b["y"])
+	if type == "ruin":
+		return _tex("ruin_%d" % (1 + Defs.cell_hash(cell) % 2))
+	if type == "tree" and Defs.cell_hash(cell) % 3 == 0:
+		return _tex("tree_dry")
+	if type == "campfire" and not GameState.fire_lit:
+		return _tex("campfire_off")
+	return building_texture(type, b["level"])
+
+
+func _sprite_rect(b: Dictionary) -> Rect2:
+	var tex := _building_tex(b)
+	var base := _building_base(b)
+	return Rect2(base - Vector2(tex.get_width() * 0.5, tex.get_height()), tex.get_size())
+
+
+func _land_world_rect() -> Rect2:
+	var level := GameState.campfire_level()
+	var half := (Defs.land_half_width(level) + 1) * HALF_W
+	var rows := Defs.land_rows(level)
+	return Rect2(-half, rows.x * HALF_H, half * 2.0, (rows.y - rows.x + 1) * HALF_H)
+
+
+## 땅과 둘레 숲을 합친 범위 (세계 좌표)
+func _content_world_rect() -> Rect2:
+	return _land_world_rect().grow(Defs.WILD_RANGE * HALF_W)
+
+
+## 화면에서 무언가 그려지는 사각형들 (클릭 통과 영역 계산용). 땅과 숲, 그 위로 솟은 건물 그림.
+func content_rects() -> Array[Rect2]:
+	var view := Rect2(Vector2.ZERO, size)
+	var out: Array[Rect2] = []
+	var content := _rect_to_screen(_content_world_rect().grow(-3.0 * HALF_W)).intersection(view)
+	if content.has_area():
+		out.append(content)
+	for id: int in GameState.buildings:
+		var b: Dictionary = GameState.buildings[id]
+		if not Defs.BUILDINGS[b["type"]].get("flat", false):
+			var r := _rect_to_screen(_sprite_rect(b)).intersection(view)
+			if r.has_area():
+				out.append(r)
 	return out
 
 
-func _plot_at(p: Vector2) -> int:
-	var rects := plot_rects()
-	for i: int in rects:
-		var r: Rect2 = rects[i]
-		r.size.y += GROUND_H  # 땅에 적힌 이름도 클릭되게
-		if r.has_point(p):
-			return i
-	return -1
+## 패널을 띄울 기준 x (화면 좌표)
+func building_anchor_x(id: int) -> float:
+	return _to_screen(_building_base(GameState.buildings[id])).x
+
+
+func _building_at_point(p: Vector2) -> int:
+	# 앞에 그려진 건물부터: 그림 사각형 안이면 그 건물
+	var w := _to_world(p)
+	var best := -1
+	var best_y := -INF
+	for id: int in GameState.buildings:
+		var b: Dictionary = GameState.buildings[id]
+		if Defs.BUILDINGS[b["type"]].get("flat", false):
+			continue
+		var base := _building_base(b)
+		if _sprite_rect(b).grow_individual(-4, -2, -4, 0).has_point(w) and base.y > best_y:
+			best = id
+			best_y = base.y
+	if best >= 0:
+		return best
+	return GameState.building_at(cell_at(p))
+
+
+# --- 배치 모드 ---------------------------------------------------------------
+
+func is_placing() -> bool:
+	return _place_type != ""
+
+
+## 건물 배치를 시작한다. 건축 메뉴에서 누른 채 끌고 와서 놓거나, 눌러서 고른 뒤 땅을 눌러 놓는다.
+## move_id 가 있으면 이미 있는 건물을 옮긴다. 오른쪽 클릭이나 Esc 로 그만둔다.
+func begin_placement(type: String, move_id := -1) -> void:
+	_place_type = type
+	_place_move = move_id
+	_place_start = get_local_mouse_position()
+	_place_dragged = false
+	_hovered = -1
+	_pressed = false
+	_panning = false
+	placement_changed.emit()
+
+
+func cancel_placement() -> void:
+	if _place_type == "":
+		return
+	_place_type = ""
+	_place_move = -1
+	placement_changed.emit()
+
+
+func _placement_cell() -> Vector2i:
+	var n := Defs.building_size(_place_type)
+	return cell_at(get_local_mouse_position()) - Vector2i(n / 2, n / 2)
+
+
+func _input(event: InputEvent) -> void:
+	if _place_type == "":
+		return
+	if event is InputEventMouseMotion:
+		if get_local_mouse_position().distance_to(_place_start) > DRAG_THRESHOLD:
+			_place_dragged = true
+	elif event is InputEventMouseButton:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			return  # 놓을 자리를 찾는 동안에도 줌은 된다
+		get_viewport().set_input_as_handled()
+		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			cancel_placement()
+		elif event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			_drop()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		cancel_placement()
+
+
+func _drop() -> void:
+	var dragged := _place_dragged
+	_place_dragged = true  # 다음부터는 땅 밖을 누르면 그만둔다
+	if not GameState.is_land(cell_at(get_local_mouse_position())):
+		if dragged:
+			cancel_placement()
+		return  # 메뉴에서 눌러 고르기만 한 경우: 계속 들고 있는다
+	var cell := _placement_cell()
+	if _place_move >= 0:
+		if GameState.move(_place_move, cell):
+			cancel_placement()
+		return
+	if GameState.build(_place_type, cell) < 0:
+		if not GameState.can_afford(Defs.cost(_place_type, 0)):
+			cancel_placement()
+		return
+	var again: bool = Defs.BUILDINGS[_place_type].get("repeat", false)
+	if not again or not GameState.can_afford(Defs.cost(_place_type, 0)):
+		cancel_placement()
 
 
 # --- 입력 ------------------------------------------------------------------
 
+## 휠: 줌. 빈 곳을 누른 채 끌기(또는 가운데 단추로 끌기): 화면 이동. 건물 클릭: 패널 열기.
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
-		_hovered = _plot_at(event.position)
+	if event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				if event.pressed:
+					zoom_by(1, event.position)
+				accept_event()
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if event.pressed:
+					zoom_by(-1, event.position)
+				accept_event()
+			MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE:
+				if _place_type != "":
+					return
+				if event.pressed:
+					_pressed = true
+					_panning = event.button_index == MOUSE_BUTTON_MIDDLE
+					_press_pos = event.position
+				elif _pressed:
+					_pressed = false
+					if not _panning and event.button_index == MOUSE_BUTTON_LEFT:
+						var id := _building_at_point(event.position)
+						if id >= 0:
+							building_clicked.emit(id)
+					_panning = false
+				accept_event()
+	elif event is InputEventMouseMotion:
+		if _place_type != "":
+			return
+		if _pressed:
+			if not _panning and event.position.distance_to(_press_pos) > PAN_THRESHOLD:
+				_panning = true
+			if _panning:
+				_cam -= event.relative / _zoom
+				_apply_view()
+				mouse_default_cursor_shape = Control.CURSOR_MOVE
+				return
+		_hovered = _building_at_point(event.position)
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _hovered >= 0 else Control.CURSOR_ARROW
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var i := _plot_at(event.position)
-		if i >= 0:
-			plot_clicked.emit(i)
-			accept_event()
 
 
 func _notification(what: int) -> void:
@@ -89,166 +421,549 @@ func _notification(what: int) -> void:
 		_hovered = -1
 
 
+# --- 숲 (아직 개척하지 않은 땅) ------------------------------------------------
+
+## 땅 바깥 WILD_RANGE 안의 칸들에 무엇을 그릴지 미리 정해 둔다. 멀수록 어둡고, 끝에서는 사라진다.
+func _rebuild_wild() -> void:
+	var level := GameState.campfire_level()
+	_wild_level = level
+	_wild_tiles.clear()
+	_wild_blobs.clear()
+	_wild_tufts.clear()
+	_ponds.clear()
+	var reach_cells := Defs.WILD_RANGE + Defs.land_half_width(level)
+	var g := Defs.POND_GRID
+	for gx in range(floori(-reach_cells * 1.0 / g) - 1, ceili((reach_cells + Defs.LAND_CENTER_V) * 1.0 / g) + 1):
+		for gy in range(floori(-reach_cells * 1.0 / g) - 1, ceili((reach_cells + Defs.LAND_CENTER_V) * 1.0 / g) + 1):
+			var pond := Defs.pond_at(Vector2i(gx, gy))
+			if pond.is_empty():
+				continue
+			var d := Defs.wild_distance(Vector2i(pond["center"]), level)
+			if d > Defs.WILD_RANGE + 2:
+				continue
+			var sprite := _pond_sprite(Vector2i(gx, gy))
+			_ponds.append({"tex": sprite["tex"], "pos": sprite["pos"], "mod": _wild_color(maxf(d, 0.0)) if d > 0.0 else Color.WHITE})
+	_wild_back.clear()
+	_wild_edge.clear()
+	_wild_front.clear()
+	var rows := Defs.land_rows(level)
+	var half := Defs.land_half_width(level)
+	var reach := Defs.WILD_RANGE
+	for v in range(rows.x - reach * 2, rows.y + reach * 2):
+		for u in range(-half - reach, half + reach + 1):
+			if posmod(u + v, 2) == 1:
+				continue
+			var cell := Vector2i((u + v) / 2, (v - u) / 2)
+			var d := Defs.wild_distance(cell, level)
+			if d <= 0.0 or d > reach:
+				continue
+			var mod := _wild_color(d)
+			var top := _cell_world(cell)
+			_wild_tiles.append({"pos": top - Vector2(HALF_W, 0), "tex": _grass_tex(cell), "mod": mod})
+			var blob := _cell_blob(cell)
+			if not blob.is_empty():
+				blob["mod"] = mod
+				_wild_blobs.append(blob)
+			for tuft in _cell_tufts(cell):
+				tuft["mod"] = mod
+				_wild_tufts.append(tuft)
+			var type := Defs.wild_object(cell)
+			if type == "":
+				continue
+			var n := Defs.building_size(type)
+			if n > 1 and not _all_wild(cell, n, level):
+				continue  # 땅에 걸친 폐건물은 그리지 않는다 (땅이 더 넓어지면 온전히 나타난다)
+			var b := {"type": type, "level": 1, "x": cell.x, "y": cell.y}
+			var r := _sprite_rect(b)
+			var item := {"y": _building_base(b).y - n * HALF_H, "pos": r.position, "tex": _building_tex(b), "mod": mod}
+			if v >= rows.y:
+				_wild_front.append(item)
+			elif d <= EDGE_RANGE and v >= rows.x:
+				_wild_edge.append(item)
+			else:
+				_wild_back.append(item)
+	var by_y := func(a: Dictionary, b: Dictionary) -> bool: return a["y"] < b["y"]
+	_wild_back.sort_custom(by_y)
+	_wild_edge.sort_custom(by_y)
+	_wild_front.sort_custom(by_y)
+
+
+func _all_wild(cell: Vector2i, n: int, level: int) -> bool:
+	for dx in n:
+		for dy in n:
+			if Defs.is_land_at(cell + Vector2i(dx, dy), level):
+				return false
+	return true
+
+
+func _wild_color(d: float) -> Color:
+	var t := clampf(d / Defs.WILD_RANGE, 0.0, 1.0)
+	var bright := lerpf(0.8, 0.1, smoothstep(0.0, 0.85, t))
+	return Color(bright * 0.92, bright, bright * 1.06, 1.0 - smoothstep(0.6, 1.0, t))
+
+
 # --- 그리기 ----------------------------------------------------------------
 
-func _draw() -> void:
-	var g := ground_top()
-	draw_rect(Rect2(0, g, size.x, GROUND_H), COL_GROUND)
-	draw_line(Vector2(0, g), Vector2(size.x, g), COL_GROUND_EDGE, 2.0)
+func _draw_back() -> void:
+	if GameState.campfire_level() != _wild_level:
+		_rebuild_wild()
+	for list: Array[Dictionary] in [_wild_tiles, _wild_blobs]:
+		for t in list:
+			_back.draw_texture(t["tex"], t["pos"], t["mod"])
+	_draw_ground()
+	for p in _ponds:  # 물은 풀과 흙 위에, 물풀과 나무보다는 아래에
+		_back.draw_texture(p["tex"], p["pos"], p["mod"])
+	for t in _wild_tufts:
+		_back.draw_texture(t["tex"], t["pos"], t["mod"])
+	_draw_ground_tufts()
+	for w in _wild_back:
+		_back.draw_texture(w["tex"], w["pos"], w["mod"])
 
-	var rects := plot_rects()
-	var font := get_theme_default_font()
-	for i: int in rects:
-		var cx := plot_center_x(i)
-		var r: Rect2 = rects[i]
-		if i == _hovered:
-			draw_rect(r.grow(1.0), COL_HOVER, false, 1.5)
-		var label := ""
-		if GameState.plots.has(i):
-			var p: Dictionary = GameState.plots[i]
-			_draw_building(p["type"], int(p["level"]), cx, g)
-			label = "%s %d" % [Defs.building_name(p["type"]), p["level"]]
+
+func _draw_front() -> void:
+	if GameState.campfire_level() != _wild_level:
+		_rebuild_wild()
+	for w in _wild_front:
+		_front.draw_texture(w["tex"], w["pos"], w["mod"])
+
+
+# 땅은 풀 타일(변형 4종) 위에 얼룩과 작은 덧그림을 칸마다 정해진 대로 흩뿌려, 같은 무늬가 반복돼 보이지 않게 한다.
+
+const NEIGHBORS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+
+
+func _grass_tex(cell: Vector2i) -> Texture2D:
+	return _tex("tile_grass_%d" % (Defs.cell_hash(cell) % 4))
+
+
+func _near_shore(cell: Vector2i) -> bool:
+	for n in NEIGHBORS:
+		if Defs.is_water(cell + n) != Defs.is_water(cell):
+			return true
+	return false
+
+
+## 그 칸에 깔리는 얼룩: 흙이 드러난 자리, 짙은 풀, 밝은 풀. 없으면 빈 Dictionary.
+func _cell_blob(cell: Vector2i) -> Dictionary:
+	if Defs.is_water(cell) or _near_shore(cell):
+		return {}  # 얼룩이 물 위로 번지지 않게
+	var h := Defs.cell_hash(cell + Vector2i(31, 7))
+	var r := h % 100
+	var sprite := ""
+	if r < 9:
+		sprite = "decal_dirt_%d" % ((h / 100) % 3)
+	elif r < 30:
+		sprite = "decal_shade_%d" % ((h / 100) % 3)
+	elif r < 37:
+		sprite = "decal_light_0"
+	if sprite == "":
+		return {}
+	var tex := _tex(sprite)
+	var center := _cell_world(cell) + Vector2(((h / 1000) % 9) - 4, HALF_H)
+	return {"tex": tex, "pos": (center - tex.get_size() * 0.5).round()}
+
+
+## 그 칸에 놓이는 작은 덧그림들: 풀 뭉치가 대부분이고 가끔 꽃, 돌멩이, 나뭇조각.
+func _cell_tufts(cell: Vector2i) -> Array[Dictionary]:
+	const PICK: Array[int] = [0, 1, 2, 3, 0, 1, 2, 4, 5, 6, 3, 7]
+	var out: Array[Dictionary] = []
+	var h := Defs.cell_hash(cell + Vector2i(5, 91))
+	if not Defs.is_water(cell) and _near_shore(cell):
+		return out  # 물가에 걸친 칸에는 풀 뭉치를 두지 않는다 (물 위에 뜰 수 있다)
+	if Defs.is_water(cell):
+		# 물 위: 연잎, 부들, 물풀이 대부분이고 가끔 버려진 타이어·쓰레기 봉지·그루터기
+		const WATER_PICK: Array[int] = [0, 1, 0, 2, 3, 1, 4, 0, 2, 5, 3, 6, 1, 7]
+		if h % 5 < 2:
+			return out
+		var pick := WATER_PICK[(h >> 5) % WATER_PICK.size()]
+		if pick >= 5 and (h >> 11) % 3 != 0:  # 잡동사니는 드물게
+			pick = 0
+		var wtex := _tex("decal_water_%d" % pick)
+		var at := _cell_world(cell) + Vector2(((h >> 14) % 13) - 6, HALF_H + ((h >> 18) % 5) - 2)
+		out.append({"tex": wtex, "pos": (at - Vector2(wtex.get_width() * 0.5, wtex.get_height() - 3)).round()})
+		return out
+	for i in h % 3:
+		var k := h >> (3 + i * 9)
+		var tex := _tex("decal_tuft_%d" % PICK[k % PICK.size()])
+		var offset := Vector2(((k >> 4) % 21) - 10, ((k >> 9) % 7) - 3)
+		out.append({"tex": tex, "pos": _cell_world(cell) + Vector2(0, HALF_H) + offset - Vector2(4, 7)})
+	return out
+
+
+func _draw_ground() -> void:
+	var gs := GameState
+	var level := gs.campfire_level()
+	var half := Defs.land_half_width(level)
+	var rows := Defs.land_rows(level)
+	var fire: Dictionary = gs.buildings[0]
+	var fire_c := Vector2(fire["x"] + 0.5, fire["y"] + 0.5)
+	var cells: Array[Vector2i] = []
+	for v in range(rows.x, rows.y):
+		for u in range(-half, half + 1):
+			if posmod(u + v, 2) == 0:
+				cells.append(Vector2i((u + v) / 2, (v - u) / 2))
+
+	for cell in cells:
+		_back.draw_texture(_grass_tex(cell), _cell_world(cell) - Vector2(HALF_W, 0))
+	for cell in cells:
+		var blob := _cell_blob(cell)
+		if not blob.is_empty():
+			_back.draw_texture(blob["tex"], blob["pos"])
+
+	# 사람이 쓰는 건물 둘레는 밟혀서 흙이 드러난다
+	for id: int in gs.buildings:
+		var b: Dictionary = gs.buildings[id]
+		var def: Dictionary = Defs.BUILDINGS[b["type"]]
+		if id != 0 and (not def.get("buildable", false) or def.get("flat", false) or int(def["size"]) < 2):
+			continue
+		var n := int(def["size"])
+		for dx in range(-1, n + 1):
+			for dy in range(-1, n + 1):
+				var c := Vector2i(int(b["x"]) + dx, int(b["y"]) + dy)
+				var corner := (dx == -1 or dx == n) and (dy == -1 or dy == n)
+				if corner or not gs.is_land(c):
+					continue
+				var tex := _tex("decal_dirt_%d" % (Defs.cell_hash(c) % 3))
+				_back.draw_texture(tex, (_cell_world(c) + Vector2(0, HALF_H) - tex.get_size() * 0.5).round())
+
+	var path := _tex("tile_path")
+	for cell in cells:
+		var id := gs.building_at(cell)
+		if id >= 0 and Defs.BUILDINGS[gs.buildings[id]["type"]].get("flat", false):
+			_back.draw_texture(path, _cell_world(cell) - Vector2(HALF_W, 0))
+
+
+## 마을 땅의 풀 뭉치와 물 위 덧그림 (연못 그림 위에 그려야 한다)
+func _draw_ground_tufts() -> void:
+	var gs := GameState
+	var level := gs.campfire_level()
+	var half := Defs.land_half_width(level)
+	var rows := Defs.land_rows(level)
+	var fire: Dictionary = gs.buildings[0]
+	var fire_c := Vector2(fire["x"] + 0.5, fire["y"] + 0.5)
+	for v in range(rows.x, rows.y):
+		for u in range(-half, half + 1):
+			if posmod(u + v, 2) == 1:
+				continue
+			var cell := Vector2i((u + v) / 2, (v - u) / 2)
+			if gs.building_at(cell) < 0 and Vector2(cell).distance_to(fire_c) > 2.2:
+				for tuft in _cell_tufts(cell):
+					_back.draw_texture(tuft["tex"], tuft["pos"])
+
+
+# --- 연못 그림 ---------------------------------------------------------------
+# 연못은 타일이 아니라 연못마다 한 장의 그림으로 만든다. 물가가 칸 모양대로 각지지 않고 픽셀 단위로 굽이친다.
+
+const WATER_DEEP := [Color8(18, 44, 50), Color8(24, 58, 62)]
+const WATER_MID := Color8(32, 72, 74)
+const WATER_LINE := Color8(70, 118, 112)
+const ALGAE := [Color8(52, 92, 60), Color8(78, 120, 62), Color8(112, 150, 70)]
+const BANK := [Color8(30, 42, 28), Color8(44, 60, 36)]
+static var _pond_textures := {}
+static var _pond_noise: FastNoiseLite
+
+
+## 구역 grid 의 연못 그림 { tex, pos(월드 좌표 왼쪽 위) }. 한 번 만들면 계속 쓴다.
+func _pond_sprite(grid: Vector2i) -> Dictionary:
+	if _pond_textures.has(grid):
+		return _pond_textures[grid]
+	var pond := Defs.pond_at(grid)
+	if _pond_noise == null:
+		_pond_noise = FastNoiseLite.new()
+		_pond_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+		_pond_noise.frequency = 0.09
+	var c: Vector2 = pond["center"]
+	var reach: float = float(pond["radius"]) * 1.4 + 0.6
+	var center_w := Vector2((c.x - c.y) * HALF_W, (c.x + c.y) * HALF_H)
+	var w := int(reach * 2.0 * Defs.TILE_W)
+	var h := int(reach * 2.0 * Defs.TILE_H)
+	var origin := (center_w - Vector2(w, h) * 0.5).round()
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for py in h:
+		for px in w:
+			var wx := origin.x + px + 0.5
+			var wy := origin.y + py + 0.5
+			var p := Vector2(wx / Defs.TILE_W + wy / Defs.TILE_H, wy / Defs.TILE_H - wx / Defs.TILE_W)
+			var d := Defs.pond_depth(pond, p)
+			if d < -0.2:
+				continue
+			var n := _pond_noise.get_noise_2d(wx, wy * 2.0)  # -1 ~ 1
+			var checker := (px + py) % 2 == 0
+			d += n * 0.1
+			var col: Color
+			if d < -0.07:
+				col = BANK[1] if checker and n > 0.0 else BANK[0]  # 물가 둑의 그늘
+				if d < -0.14 and checker:
+					continue
+			elif d < 0.0:
+				col = BANK[0]
+			elif d < 0.09:
+				col = WATER_LINE if n > -0.35 else WATER_MID  # 물가의 밝은 물결선 (군데군데 끊긴다)
+			elif d < 0.85:
+				# 얕은 물: 물풀 얼룩이 한 칸 걸러 찍혀 물과 섞인다
+				var k := n + (0.85 - d) * 0.9
+				if k > 0.75:
+					col = ALGAE[1] if checker else ALGAE[0]
+					if k > 1.2 and (px * 7 + py * 13) % 11 == 0:
+						col = ALGAE[2]
+				elif k > 0.35:
+					col = ALGAE[0] if checker else WATER_MID
+				else:
+					col = WATER_MID
+			elif d < 1.1:
+				col = WATER_MID if checker else WATER_DEEP[1]
+			else:
+				col = WATER_DEEP[0] if n < -0.15 else WATER_DEEP[1]
+				if n > 0.55 and py % 3 == 0:
+					col = WATER_MID  # 잔물결
+			img.set_pixel(px, py, col)
+	var out := {"tex": ImageTexture.create_from_image(img), "pos": origin}
+	_pond_textures[grid] = out
+	return out
+
+
+func _draw_main() -> void:
+	# 화면 아래쪽에 있는 것이 위에 그려지도록 기준 y 순서로 그린다.
+	# 건물·생존자를 정렬한 뒤, 이미 정렬돼 있는 가장자리 숲과 번갈아 가며 그린다.
+	var items: Array[Dictionary] = []
+	for id: int in GameState.buildings:
+		var b: Dictionary = GameState.buildings[id]
+		if Defs.BUILDINGS[b["type"]].get("flat", false):
+			continue
+		var n := Defs.building_size(b["type"])
+		items.append({"y": _building_base(b).y - n * HALF_H, "id": id})
+	for s: Dictionary in _survivor_spots():
+		items.append({"y": s["pos"].y, "survivor": s})
+	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["y"] < b["y"])
+	var e := 0
+	for it in items:
+		while e < _wild_edge.size() and _wild_edge[e]["y"] <= it["y"]:
+			_main.draw_texture(_wild_edge[e]["tex"], _wild_edge[e]["pos"], _wild_edge[e]["mod"])
+			e += 1
+		if it.has("id"):
+			_draw_building(it["id"])
 		else:
-			_draw_empty_plot(cx, g, i == _hovered)
-			label = "빈 터"
-		draw_string(font, Vector2(cx - PLOT_W * 0.5, g + 13.0), label,
-				HORIZONTAL_ALIGNMENT_CENTER, PLOT_W, 11, COL_LABEL)
+			_draw_survivor(it["survivor"])
+	while e < _wild_edge.size():
+		_main.draw_texture(_wild_edge[e]["tex"], _wild_edge[e]["pos"], _wild_edge[e]["mod"])
+		e += 1
+	_draw_fx()
 
-	_draw_survivors(g)
-
-
-func _draw_building(type: String, level: int, cx: float, g: float) -> void:
-	match type:
-		"campfire": _draw_campfire(cx, g, level)
-		"shelter": _draw_shelter(cx, g, level)
-		"garden": _draw_garden(cx, g, level)
-		"water_collector": _draw_water_collector(cx, g)
-		"scrapyard": _draw_scrapyard(cx, g)
-		"woodpile": _draw_woodpile(cx, g)
+	if _place_type != "":
+		_draw_placement()
 
 
-func _poly(points: Array, color: Color) -> void:
-	var arr := PackedVector2Array(points)
-	draw_colored_polygon(arr, color)
-	arr.append(arr[0])
-	draw_polyline(arr, COL_OUTLINE, 1.0)
+func _draw_building(id: int) -> void:
+	var b: Dictionary = GameState.buildings[id]
+	var type: String = b["type"]
+	var mod := Color.WHITE
+	if id == _place_move:
+		mod = Color(1, 1, 1, 0.35)
+	elif id == _hovered and _place_type == "":
+		mod = Color(1.25, 1.2, 1.1)
+	var r := _sprite_rect(b)
+	_main.draw_texture(_building_tex(b), r.position, mod)
+	if type == "campfire" and GameState.fire_lit:
+		var base := _building_base(b)
+		# 쇠살 문 사이로 일렁이는 불빛
+		var flick := 0.5 + 0.5 * sin(_time * 9.0) * sin(_time * 5.3)
+		_main.draw_circle(base - Vector2(0, 22), 30.0 + flick * 2.0, Color(1.0, 0.62, 0.25, 0.08))
+		_main.draw_rect(Rect2(base + Vector2(-4, -27), Vector2(8, 6)), Color(1.0, 0.85, 0.4, 0.25 * flick))
+		# 굴뚝 연기: 올라가며 퍼지고 옅어진다
+		var chimney := base + Vector2(9, -58)
+		for i in SMOKE_PUFFS:
+			var t := fposmod(_time * 0.22 + float(i) / SMOKE_PUFFS, 1.0)
+			var drift := Vector2(sin(t * 5.0 + i * 1.9) * 2.5 + t * 9.0, -t * 34.0)
+			var puff := (chimney + drift).round()
+			var radius := 1.5 + t * 4.5
+			_main.draw_circle(puff, radius, Color(0.78, 0.78, 0.8, (1.0 - t) * 0.42 * mod.a))
+			_main.draw_circle(puff + Vector2(-1, -1), radius * 0.55, Color(0.92, 0.92, 0.94, (1.0 - t) * 0.3 * mod.a))
 
 
-func _draw_campfire(cx: float, g: float, level: int) -> void:
-	var lit := GameState.fire_lit
-	if lit:
-		draw_circle(Vector2(cx, g - 12), 30.0, Color(1.0, 0.55, 0.2, 0.12))
-	for dx in [-14.0, -7.0, 7.0, 14.0]:
-		draw_circle(Vector2(cx + dx, g - 2), 3.5, Color(0.45, 0.43, 0.42))
-	draw_line(Vector2(cx - 14, g - 2), Vector2(cx + 10, g - 10), Color(0.38, 0.24, 0.14), 4.0)
-	draw_line(Vector2(cx + 14, g - 2), Vector2(cx - 10, g - 10), Color(0.45, 0.28, 0.16), 4.0)
-	if lit:
-		var f := 1.0 + 0.12 * sin(_time * 9.0) + 0.08 * sin(_time * 13.7)
-		var h := (16.0 + 3.0 * mini(level, 6)) * f
-		_poly([Vector2(cx - 9, g - 6), Vector2(cx - 6, g - 6 - h * 0.6), Vector2(cx, g - 6 - h),
-				Vector2(cx + 5, g - 6 - h * 0.55), Vector2(cx + 9, g - 6)], Color(0.88, 0.4, 0.17))
-		var h2 := h * 0.55
-		draw_colored_polygon(PackedVector2Array([Vector2(cx - 5, g - 6), Vector2(cx, g - 6 - h2),
-				Vector2(cx + 5, g - 6)]), Color(0.95, 0.7, 0.24))
-	else:
-		for k in 3:
-			var rise := fmod(_time * 8.0 + k * 9.0, 27.0)
-			draw_circle(Vector2(cx + sin(_time + k) * 3.0, g - 10 - rise), 3.0 + rise * 0.1,
-					Color(0.6, 0.6, 0.6, 0.5 - rise / 60.0))
+## 비: 보이는 땅 위에만 빗줄기를 긋는다 (투명한 바깥까지 긋으면 바탕화면에 비가 오는 것처럼 보인다).
+func _draw_rain() -> void:
+	var area := Rect2()
+	for r in content_rects():
+		area = r if area.size == Vector2.ZERO else area.merge(r)
+	if area.size.x < 8.0:
+		return
+	var col := Color(0.72, 0.84, 0.95, 0.38)
+	for i in 110:
+		var seed_x := float((i * 7919) % 1000) / 1000.0
+		var speed := 260.0 + float((i * 104729) % 120)
+		var y := fposmod(float((i * 613) % 1000) / 1000.0 * area.size.y + _time * speed, area.size.y)
+		var p := area.position + Vector2(fposmod(seed_x * area.size.x - y * 0.25, area.size.x), y)
+		_overlay.draw_line(p, p + Vector2(-2.5, 10.0), col, 1.0)
 
 
-func _draw_shelter(cx: float, g: float, level: int) -> void:
-	if level <= 1:
-		_poly([Vector2(cx - 24, g), Vector2(cx, g - 34), Vector2(cx + 24, g)], Color(0.76, 0.64, 0.45))
-		_poly([Vector2(cx - 6, g), Vector2(cx, g - 14), Vector2(cx + 6, g)], Color(0.25, 0.18, 0.13))
-	elif level <= 3:
-		_poly([Vector2(cx - 24, g), Vector2(cx - 24, g - 26), Vector2(cx + 24, g - 26), Vector2(cx + 24, g)],
-				Color(0.55, 0.4, 0.27))
-		_poly([Vector2(cx - 29, g - 24), Vector2(cx, g - 40), Vector2(cx + 29, g - 24)], Color(0.62, 0.3, 0.18))
-		draw_rect(Rect2(cx - 5, g - 14, 10, 14), Color(0.22, 0.15, 0.1))
-		draw_rect(Rect2(cx + 10, g - 20, 8, 7), Color(0.95, 0.78, 0.4))
-	else:
-		_poly([Vector2(cx - 30, g), Vector2(cx - 30, g - 32), Vector2(cx + 30, g - 32), Vector2(cx + 30, g)],
-				Color(0.62, 0.27, 0.2))
-		for k in 6:
-			var x := cx - 26 + k * 10.0
-			draw_line(Vector2(x, g - 30), Vector2(x, g - 2), Color(0.48, 0.2, 0.15), 1.5)
-		draw_rect(Rect2(cx - 6, g - 16, 12, 16), Color(0.2, 0.14, 0.1))
-		draw_rect(Rect2(cx + 12, g - 24, 9, 7), Color(0.95, 0.78, 0.4))
+func _draw_overlay() -> void:
+	if GameState.is_raining():
+		_draw_rain()
+	if _place_type != "" or _panning or not GameState.buildings.has(_hovered):
+		return
+	var b: Dictionary = GameState.buildings[_hovered]
+	var text := Defs.building_name(b["type"])
+	if Defs.max_level(b["type"]) != 1:
+		text += " Lv.%d" % b["level"]
+	var r := _rect_to_screen(_sprite_rect(b))
+	var font := get_theme_default_font()
+	var pos := Vector2(r.get_center().x - 80.0, maxf(r.position.y - 4.0, 12.0))
+	_overlay.draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 12, 4, COL_OUTLINE)
+	_overlay.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 12, COL_LABEL)
 
 
-func _draw_garden(cx: float, g: float, level: int) -> void:
-	draw_rect(Rect2(cx - 28, g - 6, 56, 6), Color(0.33, 0.22, 0.13))
-	var n := mini(4 + level, 8)
-	for k in n:
-		var x := cx - 24 + k * (48.0 / maxf(n - 1, 1))
-		var sway := sin(_time * 2.0 + k) * 1.5
-		var tip := Vector2(x + sway, g - 15)
-		draw_line(Vector2(x, g - 6), tip, Color(0.35, 0.6, 0.25), 2.0)
-		draw_circle(tip + Vector2(-2, 2), 2.5, Color(0.5, 0.78, 0.35))
-		draw_circle(tip + Vector2(2, 3), 2.0, Color(0.45, 0.72, 0.3))
-	for x in [cx - 31, cx + 31]:
-		draw_line(Vector2(x, g), Vector2(x, g - 14), Color(0.45, 0.3, 0.18), 2.0)
+func _draw_placement() -> void:
+	var n := Defs.building_size(_place_type)
+	var mouse := get_local_mouse_position()
+	var cell := _placement_cell()
+	var on_land := GameState.is_land(cell_at(mouse))
+	var ok := GameState.can_place(_place_type, cell, _place_move)
+	if on_land:
+		for dx in n:
+			for dy in n:
+				var c := cell + Vector2i(dx, dy)
+				var free := GameState.cell_free(c, _place_move)
+				var top := _cell_world(c)
+				_main.draw_colored_polygon(PackedVector2Array([top, top + Vector2(HALF_W, HALF_H),
+						top + Vector2(0, Defs.TILE_H), top + Vector2(-HALF_W, HALF_H)]), COL_OK if free else COL_BAD)
+	var level := 1
+	if _place_move >= 0 and GameState.buildings.has(_place_move):
+		level = GameState.buildings[_place_move]["level"]
+	var tex: Texture2D = _tex("tile_path") if Defs.BUILDINGS[_place_type].get("flat", false) \
+			else building_texture(_place_type, level)
+	var base := _base_point(cell, n) if on_land else _to_world(mouse) + Vector2(0, tex.get_height() * 0.4)
+	var tint := Color(1, 1, 1, 0.75) if ok or not on_land else Color(1.0, 0.55, 0.5, 0.75)
+	_main.draw_texture(tex, base - Vector2(tex.get_width() * 0.5, tex.get_height()), tint)
 
 
-func _draw_water_collector(cx: float, g: float) -> void:
-	_poly([Vector2(cx - 11, g), Vector2(cx - 11, g - 26), Vector2(cx + 11, g - 26), Vector2(cx + 11, g)],
-			Color(0.38, 0.47, 0.55))
-	for y in [g - 8, g - 19]:
-		draw_line(Vector2(cx - 11, y), Vector2(cx + 11, y), Color(0.27, 0.33, 0.4), 2.0)
-	_poly([Vector2(cx - 20, g - 42), Vector2(cx + 20, g - 42), Vector2(cx + 4, g - 28), Vector2(cx - 4, g - 28)],
-			Color(0.6, 0.6, 0.6))
-	var drop := fmod(_time * 14.0, 14.0)
-	draw_circle(Vector2(cx, g - 42 + drop), 2.0, Color(0.45, 0.72, 0.95, 1.0 - drop / 14.0))
+# --- 생존자 ----------------------------------------------------------------
+
+## 나무·잔해의 밑동이 있는 점
+func _gather_point(id: int) -> Vector2:
+	var b: Dictionary = GameState.buildings[id]
+	return _building_base(b) - Vector2(0, Defs.building_size(b["type"]) * HALF_H)
 
 
-func _draw_scrapyard(cx: float, g: float) -> void:
-	_poly([Vector2(cx - 28, g), Vector2(cx - 16, g - 18), Vector2(cx - 4, g - 12), Vector2(cx + 6, g - 24),
-			Vector2(cx + 16, g - 10), Vector2(cx + 20, g)], Color(0.5, 0.48, 0.46))
-	draw_rect(Rect2(cx - 18, g - 10, 8, 5), Color(0.62, 0.33, 0.2))
-	draw_rect(Rect2(cx + 2, g - 16, 6, 6), Color(0.58, 0.36, 0.24))
-	draw_line(Vector2(cx + 24, g), Vector2(cx + 24, g - 36), Color(0.75, 0.55, 0.2), 3.0)
-	draw_line(Vector2(cx + 24, g - 36), Vector2(cx + 4, g - 32), Color(0.75, 0.55, 0.2), 3.0)
-	var swing := sin(_time * 1.5) * 2.0
-	draw_line(Vector2(cx + 6, g - 32), Vector2(cx + 6 + swing, g - 24), Color(0.3, 0.3, 0.3), 1.0)
+## 베던 나무나 깨던 잔해가 없어지면 그 자리에 먼지를 한 번 낸다
+func _watch_gather_targets() -> void:
+	for kind: String in ["tree", "rock"]:
+		var id := int(GameState.gather_targets.get(kind, -1))
+		var seen: Dictionary = _gather_seen.get(kind, {})
+		if not seen.is_empty() and seen["id"] != id and not GameState.buildings.has(seen["id"]):
+			_spawn_fx("fx_poof", seen["pos"] + Vector2(0, 2))
+		_gather_seen[kind] = {"id": id, "pos": _gather_point(id)} if id >= 0 else {}
 
 
-func _draw_woodpile(cx: float, g: float) -> void:
-	var rows := [[-12.0, -4.0, 4.0, 12.0], [-8.0, 0.0, 8.0], [-4.0, 4.0]]
-	for row_i in rows.size():
-		for x: float in rows[row_i]:
-			var c := Vector2(cx - 6 + x, g - 5 - row_i * 8.0)
-			draw_circle(c, 4.5, Color(0.47, 0.3, 0.17))
-			draw_circle(c, 2.0, Color(0.78, 0.6, 0.4))
-	draw_rect(Rect2(cx + 16, g - 8, 12, 8), Color(0.42, 0.28, 0.17))
-	draw_line(Vector2(cx + 22, g - 8), Vector2(cx + 28, g - 20), Color(0.5, 0.35, 0.2), 2.0)
-	draw_rect(Rect2(cx + 25, g - 23, 7, 5), Color(0.7, 0.72, 0.75))
+func _spawn_fx(fx_name: String, pos: Vector2, flip := false) -> void:
+	_fx.append({"name": fx_name, "pos": pos, "start": _time, "flip": flip})
 
 
-func _draw_empty_plot(cx: float, g: float, hovered: bool) -> void:
-	var col := Color(0.62, 0.45, 0.28) if not hovered else Color(0.85, 0.6, 0.35)
-	draw_line(Vector2(cx, g), Vector2(cx, g - 18), col.darkened(0.3), 3.0)
-	draw_rect(Rect2(cx - 16, g - 30, 32, 13), col)
-	draw_rect(Rect2(cx - 16, g - 30, 32, 13), COL_OUTLINE, false, 1.0)
-	draw_line(Vector2(cx - 4, g - 23.5), Vector2(cx + 4, g - 23.5), COL_OUTLINE, 2.0)
-	draw_line(Vector2(cx, g - 27.5), Vector2(cx, g - 19.5), COL_OUTLINE, 2.0)
+func _draw_fx() -> void:
+	var keep: Array[Dictionary] = []
+	for f in _fx:
+		var def: Dictionary = FX[f["name"]]
+		var frame := int((_time - float(f["start"])) * float(def["fps"]))
+		if frame >= int(def["frames"]):
+			continue
+		keep.append(f)
+		var size: Vector2 = def["size"]
+		var pivot: Vector2 = def["pivot"]
+		var pos: Vector2 = f["pos"]
+		var dst := Rect2((pos - pivot).round(), size)
+		if f["flip"]:
+			dst = Rect2(Vector2(roundf(pos.x + pivot.x), roundf(pos.y - pivot.y)), Vector2(-size.x, size.y))
+		_main.draw_texture_rect_region(_tex(f["name"]), dst, Rect2(frame * size.x, 0, size.x, size.y))
+	_fx = keep
 
 
-func _draw_survivors(g: float) -> void:
-	var rects := plot_rects()
-	var per_plot := {}
+## 생존자들이 설 자리와 지금 하는 동작.
+## 나무꾼·광부는 베는 나무·깨는 잔해 옆에 서서 도구를 휘두르고, 일꾼은 일하는 건물 앞(왼쪽 아래 변)을 오가다 멈춰서 일한다.
+## 쉬는 사람은 난로 둘레를 서성인다.
+func _survivor_spots() -> Array[Dictionary]:
+	_watch_gather_targets()
+	var out: Array[Dictionary] = []
+	var per_building := {}
 	for s in GameState.survivors:
-		var plot: int = s["job"] if rects.has(s["job"]) else 0
-		var k: int = per_plot.get(plot, 0)
-		per_plot[plot] = k + 1
-		var cx := plot_center_x(plot)
-		# 일꾼은 건물 양옆에, 쉬는 사람은 모닥불 둘레에 선다
-		var side := 1.0 if k % 2 == 0 else -1.0
-		var x := cx + side * (PLOT_W * 0.5 - 12.0 - (k / 2) * 9.0)
+		if s.get("away", false):
+			continue  # 원정 중
+		var role: String = GameState.role_of(s)
+		var job: int = GameState.work_building(s)
+		var k: int = per_building.get(job, 0)
+		per_building[job] = k + 1
 		var hs := absi(String(s["name"]).hash())
-		var bob := absf(sin(_time * 3.0 + hs % 7)) * -1.5
-		var shirt := Color.from_hsv(float(hs % 360) / 360.0, 0.45, 0.75)
-		draw_line(Vector2(x - 1.5, g), Vector2(x - 1.5, g - 4 + bob), Color(0.2, 0.17, 0.15), 1.5)
-		draw_line(Vector2(x + 1.5, g), Vector2(x + 1.5, g - 4 + bob), Color(0.2, 0.17, 0.15), 1.5)
-		draw_rect(Rect2(x - 3, g - 11 + bob, 6, 7), shirt)
-		draw_circle(Vector2(x, g - 14 + bob), 3.0, Color(0.93, 0.78, 0.62))
+		var spot := {"name": s["name"], "hash": hs, "role": role, "anim": "idle", "face": FACE_FRONT}
+		if job != 0 and (role == "lumberjack" or role == "miner"):
+			# 밑동 왼쪽(둘째 사람은 오른쪽)에 서서 그쪽을 보고 친다
+			var at := _gather_point(job)
+			var left := k % 2 == 0
+			spot["pos"] = at + Vector2(-9.0 if left else 9.0, 3.0 + (k / 2) * 3.0)
+			spot["face"] = FACE_RIGHT if left else FACE_LEFT
+			spot["anim"] = "work"
+			spot["hit"] = at + Vector2(-2.0 if left else 2.0, -3.0)
+			spot["hit_fx"] = "fx_thud" if role == "lumberjack" else "fx_spark"
+			out.append(spot)
+			continue
+		var b: Dictionary = GameState.buildings[job]
+		var base := _building_base(b)
+		# 건물의 변을 따라 천천히 왔다 갔다 한다. 방향을 바꿀 때는 잠깐 멈춘다.
+		var t := _time * (0.22 + (hs % 5) * 0.03) + hs % 100
+		var swing := sin(t)
+		var moving := absf(cos(t)) > 0.35
+		var pos: Vector2
+		var dir := Vector2(HALF_W, -HALF_H).normalized()  # 왼쪽 아래 변과 나란한 방향
+		if job == 0:
+			var a := k * 1.9 + 0.6
+			pos = base - Vector2(0, Defs.TILE_H) + Vector2(cos(a) * 34.0, sin(a) * 17.0)
+			dir = Vector2(-sin(a), cos(a) * 0.5)
+			pos += dir * swing * 5.0
+			# 걸을 때는 가는 쪽을, 멈추면 앞(화면 쪽)을 본다
+			if moving:
+				spot["face"] = _face_of(dir * cos(t))
+			spot["anim"] = "walk" if moving else "idle"
+		else:
+			var n := Defs.building_size(b["type"])
+			var along := (k + 0.8) * 11.0
+			pos = base + Vector2(-along, -along * 0.5 + 5.0) - dir * swing * minf(7.0, n * 3.0)
+			dir = -dir
+			# 멈추면 건물 쪽(오른쪽)을 보고 일한다
+			spot["face"] = _face_of(dir * cos(t)) if moving else FACE_RIGHT
+			spot["anim"] = "walk" if moving else "work"
+		spot["pos"] = pos
+		out.append(spot)
+	return out
+
+
+## 움직이는 방향에 맞는 시트 줄. 등각 화면이라 대부분 옆모습이고, 거의 위아래로 갈 때만 앞·뒤를 쓴다.
+func _face_of(v: Vector2) -> int:
+	if absf(v.x) >= absf(v.y) * 0.8:
+		return FACE_RIGHT if v.x >= 0.0 else FACE_LEFT
+	return FACE_FRONT if v.y >= 0.0 else FACE_BACK
+
+
+func _draw_survivor(s: Dictionary) -> void:
+	var hs: int = s["hash"]
+	var who: String = s["name"]
+	var frame := 0
+	match s["anim"]:
+		"idle":
+			frame = int(_time * 1.6 + hs % 2) % 2
+		"walk":
+			frame = 2 + int(_time * 7.0 + hs % 4) % 4
+		"work":
+			var beat := int(_time * WORK_FPS) + hs % WORK_SLOTS
+			var slot := beat % WORK_SLOTS
+			frame = 6 + (slot if slot < 4 else 0)
+			if s.has("hit") and slot >= WORK_HIT_FRAME:
+				@warning_ignore("integer_division")
+				var cycle := beat / WORK_SLOTS
+				if _hit_cycle.get(who, -1) != cycle:
+					_hit_cycle[who] = cycle
+					_spawn_fx(s["hit_fx"], s["hit"], s["face"] == FACE_LEFT)
+	@warning_ignore("integer_division")
+	var hair := 3 if who.contains("할머니") or who.contains("할아버지") else (hs / 7) % 3
+	var tex := _tex("person_%s_%s_%d" % [s["role"], "f" if Defs.gender_of(who) == "여" else "m", hair])
+	var pos: Vector2 = s["pos"]
+	var src := Rect2(frame * PERSON_SIZE.x, int(s["face"]) * PERSON_SIZE.y, PERSON_SIZE.x, PERSON_SIZE.y)
+	var size := PERSON_SIZE * PERSON_SCALE
+	pos = (pos / PERSON_SCALE).round() * PERSON_SCALE  # 사람 픽셀 격자에 맞춘다
+	_main.draw_texture_rect_region(tex, Rect2(pos - PERSON_FEET * PERSON_SCALE, size), src)

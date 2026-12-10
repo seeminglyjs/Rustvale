@@ -11,3 +11,9 @@
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# cuddle bug "Apocalypse Asset Pack": 재배포 금지 라이선스라 원본과 가공본을 올리지 않는다
+assets/source/cuddle-bug-apocalypse/
+assets/sprites/person_*.png
+assets/sprites/person_*.png.import
+docs/preview_people_sheet.png

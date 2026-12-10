@@ -1,12 +1,16 @@
 extends Control
 ## 작업표시줄 위에 붙는 투명한 띠 창.
 ## - 창을 주 모니터 작업 영역 맨 아래에 화면 폭만큼 깐다.
-## - 마을이 그려진 곳만 클릭을 받고, 나머지 투명한 곳은 클릭이 뒤 창으로 통과한다.
+## - 맨 위 가운데에 정보 바(자원 + 메뉴 단추)가 있고, 그 아래로 아이소메트릭 마을이 놓인다.
+## - 메뉴 단추를 누르면 아래로 메뉴가 펼쳐지고 다시 누르면 접힌다. 건축은 바 아래에 가로줄로 펼쳐진다.
+## - 마을과 바가 그려진 곳만 클릭을 받고, 나머지 투명한 곳은 클릭이 뒤 창으로 통과한다.
 ## - 띠를 접으면 오른쪽 아래에 불씨 손잡이만 남는다 (H 키, 트레이 아이콘, 접기 버튼).
+## - 건축 메뉴에서 건물을 누른 채 끌어다 땅에 놓으면 지어진다 (VillageView 의 배치 모드).
 
-## 창 전체 높이(논리 픽셀). 아래쪽 BAND_H 는 마을 띠, 그 위는 패널이 뜨는 빈 공간.
-const LOGICAL_H := 300
-const BAND_H := 100.0
+## 창 전체 높이(논리 픽셀)
+const LOGICAL_H := 340
+## 정보 바와 창 위쪽 끝 사이의 틈
+const BAR_TOP := 3.0
 const HANDLE_SIZE := 40.0
 const HANDLE_MARGIN := 10.0
 
@@ -17,9 +21,10 @@ const COL_BAD := Color(0.95, 0.42, 0.35)
 const COL_GOOD := Color(0.6, 0.85, 0.45)
 
 var _village: VillageView
-var _hud: PanelContainer
+var _bar: PanelContainer
 var _hud_text: RichTextLabel
-var _buttons: HBoxContainer
+var _menu_button: Button
+var _panel_scroll: ScrollContainer
 var _toast: Label
 var _toast_tween: Tween
 var _handle: Control
@@ -28,7 +33,9 @@ var _tray: StatusIndicator
 var _blocker: Control
 var _panel: PanelContainer
 var _panel_kind := ""
-var _panel_plot := -1
+var _panel_building := -1
+var _build_category := "living"
+var _party_size := 2
 var _panel_refs := {}
 
 var _collapsed := false
@@ -60,7 +67,8 @@ func _process(delta: float) -> void:
 
 func _place_window() -> void:
 	var win := get_window()
-	var screen := DisplayServer.get_primary_screen()
+	var screen := _target_screen()
+	win.current_screen = screen
 	var usable := DisplayServer.screen_get_usable_rect(screen)
 	var s := _ui_scale(screen)
 	var px_h := int(round(LOGICAL_H * s))
@@ -71,40 +79,41 @@ func _place_window() -> void:
 	win.position = Vector2i(usable.position.x, usable.end.y - px_h)
 
 
+## 띠를 띄울 모니터. 기본은 주 모니터이고, 실행할 때 `-- --screen=sub`(주 모니터가 아닌 첫 모니터)나
+## `-- --screen=1`(번호)을 주면 그 모니터에 띄운다. 그런 모니터가 없으면 주 모니터.
+func _target_screen() -> int:
+	var primary := DisplayServer.get_primary_screen()
+	for arg in OS.get_cmdline_user_args():
+		if not arg.begins_with("--screen="):
+			continue
+		var value := arg.trim_prefix("--screen=")
+		if value == "sub":
+			for i in DisplayServer.get_screen_count():
+				if i != primary:
+					return i
+		elif value.is_valid_int() and int(value) >= 0 and int(value) < DisplayServer.get_screen_count():
+			return int(value)
+	return primary
+
+
 ## 화면 DPI에 맞춘 배율 (100% = 1.0, 150% = 1.5 …), 0.25 단위
 func _ui_scale(screen: int) -> float:
 	var dpi := DisplayServer.screen_get_dpi(screen)
 	return clampf(snappedf(dpi / 96.0, 0.25), 1.0, 3.0)
 
 
-func _band_top() -> float:
-	return size.y - BAND_H
+func _village_height() -> float:
+	return size.y
 
 
 # --- UI 만들기 --------------------------------------------------------------
 
 func _build_ui() -> void:
 	_village = VillageView.new()
-	_village.plot_clicked.connect(_open_plot_panel)
+	_village.building_clicked.connect(_open_building_panel)
+	_village.placement_changed.connect(_on_placement_changed)
+	_village.view_changed.connect(_update_passthrough)
 	add_child(_village)
-
-	_hud = PanelContainer.new()
-	_hud.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.09, 0.08, 0.82), 8))
-	_hud_text = RichTextLabel.new()
-	_hud_text.bbcode_enabled = true
-	_hud_text.fit_content = true
-	_hud_text.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_hud_text.scroll_active = false
-	_hud_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_text.add_theme_font_size_override("normal_font_size", 13)
-	_hud.add_child(_hud_text)
-	add_child(_hud)
-
-	_buttons = HBoxContainer.new()
-	_buttons.add_theme_constant_override("separation", 4)
-	_buttons.add_child(_small_button("메뉴", _open_menu_panel))
-	_buttons.add_child(_small_button("접기", set_collapsed.bind(true)))
-	add_child(_buttons)
 
 	_toast = Label.new()
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -134,6 +143,28 @@ func _build_ui() -> void:
 	_blocker.visible = false
 	add_child(_blocker)
 
+	# 바는 가림막 위에 둔다: 패널이 열려 있어도 메뉴 단추를 다시 눌러 접을 수 있다.
+	_bar = PanelContainer.new()
+	_bar.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.09, 0.08, 0.92), 6))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	_bar.add_child(row)
+	_hud_text = RichTextLabel.new()
+	_hud_text.bbcode_enabled = true
+	_hud_text.fit_content = true
+	_hud_text.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_hud_text.scroll_active = false
+	_hud_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hud_text.add_theme_font_size_override("normal_font_size", 12)
+	row.add_child(_hud_text)
+	_menu_button = _small_button("", _toggle_nav_menu)
+	_menu_button.custom_minimum_size = Vector2(32, 28)
+	_menu_button.tooltip_text = "메뉴"
+	_menu_button.draw.connect(_draw_menu_icon)
+	row.add_child(_menu_button)
+	add_child(_bar)
+
 	_tray = StatusIndicator.new()
 	_tray.icon = load("res://icon.svg")
 	_tray.tooltip = "Rustvale"
@@ -141,12 +172,25 @@ func _build_ui() -> void:
 	add_child(_tray)
 
 
+## 메뉴 단추 그림: 줄 세 개. 확인할 원정 결과가 있으면 점, 다녀오는 중이면 테두리만 있는 점이 붙는다.
+func _draw_menu_icon() -> void:
+	var c := _menu_button.size * 0.5
+	for dy: float in [-5.0, 0.0, 5.0]:
+		_menu_button.draw_line(c + Vector2(-7, dy), c + Vector2(7, dy), Color(0.95, 0.9, 0.82), 2.0)
+	var dot := Vector2(_menu_button.size.x - 5, 5)
+	if not GameState.reports.is_empty():
+		_menu_button.draw_circle(dot, 3.5, COL_ACCENT)
+	elif not GameState.expeditions.is_empty():
+		_menu_button.draw_circle(dot, 3.0, COL_ACCENT, false, 1.5)
+
+
 func _small_button(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 12)
-	b.add_theme_stylebox_override("normal", _panel_style(Color(0.1, 0.09, 0.08, 0.82), 6))
+	b.add_theme_font_size_override("font_size", 13)
+	b.custom_minimum_size = Vector2(52, 28)
+	b.add_theme_stylebox_override("normal", _panel_style(Color(0.2, 0.15, 0.12, 0.95), 6))
 	b.add_theme_stylebox_override("hover", _panel_style(Color(0.25, 0.16, 0.1, 0.95), 6))
 	b.add_theme_stylebox_override("pressed", _panel_style(Color(0.35, 0.2, 0.1, 0.95), 6))
 	b.pressed.connect(cb)
@@ -165,17 +209,14 @@ func _panel_style(bg: Color, pad: int) -> StyleBoxFlat:
 
 func _layout() -> void:
 	var w := size.x
-	var g := size.y - VillageView.GROUND_H
-	_village.position = Vector2(0, _band_top())
-	_village.size = Vector2(w, BAND_H)
+	if not _collapsed:
+		_village.position = Vector2.ZERO
+	_village.size = Vector2(w, _village_height())
 
-	_place_hud()
-
-	_buttons.reset_size()
-	_buttons.position = Vector2(w - _buttons.size.x - 8, g - _buttons.size.y - 4)
+	_place_bar()
 
 	_toast.size = Vector2(w, 24)
-	_toast.position = Vector2(0, _band_top() - 26)
+	_toast.position = Vector2(0, _bar.position.y + _bar.size.y + 6)
 
 	_handle.position = Vector2(w - HANDLE_SIZE - HANDLE_MARGIN, size.y - HANDLE_SIZE - 2)
 	_update_passthrough()
@@ -183,24 +224,23 @@ func _layout() -> void:
 
 # --- 클릭 통과 영역 -----------------------------------------------------------
 
-## 띠의 실제로 보이는 부분(땅 + 건물 윤곽 + HUD + 버튼)만 클릭을 받도록
-## 창의 마우스 통과 다각형을 갱신한다. 패널이 열려 있으면 창 전체가 클릭을 받는다.
+## 띠의 실제로 보이는 부분(땅 + 건물 그림 + 네비게이션 바)만 클릭을 받도록
+## 창의 마우스 통과 다각형을 갱신한다. 패널이 열려 있거나 건물을 놓는 중이면 창 전체가 클릭을 받는다.
 func _update_passthrough() -> void:
+	if _bar == null or _handle == null:
+		return  # 아직 UI를 만드는 중
 	var win := get_window()
 	var poly := PackedVector2Array()
-	if _panel != null:
-		pass  # 빈 다각형 = 창 전체가 클릭을 받음 (패널 밖 클릭으로 닫기)
+	if _panel != null or _village.is_placing():
+		pass  # 빈 다각형 = 창 전체가 클릭을 받음 (패널 밖 클릭으로 닫기, 끌어다 놓기)
 	elif _collapsed:
 		var r := Rect2(_handle.position, _handle.size)
 		poly = PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
 	else:
-		var g := size.y - VillageView.GROUND_H
-		var blocks: Array[Rect2] = [Rect2(_hud.position, _hud.size), Rect2(_buttons.position, _buttons.size)]
-		var rects := _village.plot_rects()
-		for i: int in rects:
-			var r: Rect2 = rects[i]
+		var blocks: Array[Rect2] = [Rect2(_bar.position, _bar.size)]
+		for r in _village.content_rects():
 			blocks.append(Rect2(r.position + _village.position, r.size))
-		poly = _skyline(blocks, g, size.x, size.y)
+		poly = _skyline(blocks, size.y - 1.0, size.x, size.y)
 
 	var k := Vector2(win.size) / Vector2(win.content_scale_size)
 	for j in poly.size():
@@ -240,10 +280,11 @@ func set_collapsed(on: bool) -> void:
 	if on == _collapsed:
 		return
 	_collapsed = on
+	_village.cancel_placement()
 	_close_panel()
 	if _anim:
 		_anim.kill()
-	var band_nodes: Array[CanvasItem] = [_village, _hud, _buttons]
+	var band_nodes: Array[CanvasItem] = [_village, _bar]
 	_anim = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC)
 	if on:
 		_toast.modulate.a = 0.0
@@ -258,7 +299,7 @@ func set_collapsed(on: bool) -> void:
 		_handle.visible = false
 		for n in band_nodes:
 			n.visible = true
-		_anim.tween_property(_village, "position:y", _band_top(), 0.3).from(size.y)
+		_anim.tween_property(_village, "position:y", 0.0, 0.3).from(size.y)
 		for n in band_nodes:
 			_anim.tween_property(n, "modulate:a", 1.0, 0.25).from(0.0)
 	_update_passthrough()
@@ -282,6 +323,15 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.keycode:
 			KEY_H:
 				set_collapsed(not _collapsed)
+			KEY_HOME, KEY_0:
+				_village.reset_view()
+			KEY_EQUAL, KEY_KP_ADD:
+				_village.zoom_by(1, _village.size * 0.5)
+			KEY_MINUS, KEY_KP_SUBTRACT:
+				_village.zoom_by(-1, _village.size * 0.5)
+			KEY_B:
+				if not _collapsed:
+					_open_build_menu()
 			KEY_ESCAPE:
 				_close_panel()
 
@@ -305,36 +355,50 @@ func _draw_handle() -> void:
 
 func _on_state_changed() -> void:
 	_refresh_hud()
+	_menu_button.queue_redraw()
 	_refresh_panel()
 	_update_passthrough()
 
 
 func _refresh_hud() -> void:
 	var gs := GameState
-	var head := "[color=#%s]Rustvale[/color]  %d일차 · 생존자 %d/%d" % [
+	var head := "[color=#%s]%d일차[/color] · 생존자 %d/%d" % [
 		COL_ACCENT.to_html(false), gs.get_day(), gs.survivors.size(), gs.capacity()]
+	head += " · [color=#7fb4d8]비[/color]" if gs.is_raining() else " · 맑음"
 	if not gs.fire_lit:
-		head += "  [color=#%s]불 꺼짐[/color]" % COL_BAD.to_html(false)
-	var parts: PackedStringArray = []
+		head += " [color=#%s]불 꺼짐[/color]" % COL_BAD.to_html(false)
+	var parts: PackedStringArray = [head]
 	for k: String in Defs.RESOURCES:
 		var per_min := float(gs.rates.get(k, 0.0)) * 60.0
 		var rate_col := COL_BAD if per_min < -0.05 else COL_TEXT_DIM
 		var amount_col := COL_BAD if float(gs.res[k]) <= 0.0 else Color.WHITE
-		parts.append("[color=#%s]%s[/color] [color=#%s]%s[/color] [color=#%s]%s/분[/color]" % [
+		parts.append("[color=#%s]%s[/color] [color=#%s]%s[/color] [color=#%s]%s[/color]" % [
 			Color(Defs.RESOURCE_COLORS[k]).to_html(false), Defs.RESOURCE_NAMES[k],
 			amount_col.to_html(false), Defs.format_amount(gs.res[k]),
 			rate_col.to_html(false), _fmt_rate(per_min)])
-	_hud_text.text = head + "\n" + "   ".join(parts)
-	_place_hud.call_deferred()
+	var mineral_count := 0
+	for id: String in gs.minerals:
+		mineral_count += int(gs.minerals[id])
+	if mineral_count > 0:  # 종류별 개수는 메뉴를 펼치면 보인다
+		parts.append("[color=#b89af0]광물[/color] %d" % mineral_count)
+	_hud_text.text = "    ".join(parts)
+	_place_bar.call_deferred()
 
 
-## RichTextLabel 크기는 글이 바뀐 뒤에야 정해지므로 HUD 위치를 따로 다시 잡는다.
-func _place_hud() -> void:
-	_hud.reset_size()
-	var pos := Vector2(8, size.y - VillageView.GROUND_H - _hud.size.y - 4)
-	if not pos.is_equal_approx(_hud.position):
-		_hud.position = pos
+## RichTextLabel 크기는 글이 바뀐 뒤에야 정해지므로 바 위치를 따로 다시 잡는다. 바는 위쪽 가운데에 둔다.
+func _place_bar() -> void:
+	_bar.reset_size()
+	var pos := Vector2(roundf((size.x - _bar.size.x) * 0.5), BAR_TOP)
+	if not pos.is_equal_approx(_bar.position):
+		_bar.position = pos
 		_update_passthrough()
+
+
+func _on_placement_changed() -> void:
+	if _village.is_placing():
+		_close_panel()
+		_show_toast("놓을 자리에서 손을 떼세요 · 오른쪽 클릭이나 Esc 로 취소")
+	_update_passthrough()
 
 
 func _fmt_rate(v: float) -> String:
@@ -375,9 +439,13 @@ func _new_panel(kind: String, title: String, anchor_x: float) -> VBoxContainer:
 	_panel = PanelContainer.new()
 	_panel.add_theme_stylebox_override("panel", _panel_style(COL_PANEL, 12))
 	_panel.custom_minimum_size.x = 240
+	_panel_scroll = ScrollContainer.new()
+	_panel_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_panel.add_child(_panel_scroll)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
-	_panel.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel_scroll.add_child(box)
 	var t := Label.new()
 	t.text = title
 	t.add_theme_font_size_override("font_size", 16)
@@ -390,13 +458,21 @@ func _new_panel(kind: String, title: String, anchor_x: float) -> VBoxContainer:
 	return box
 
 
-func _place_panel(anchor_x: float) -> void:
+## 패널은 바 바로 아래에 붙는다. 창보다 길면 안쪽이 스크롤된다.
+func _place_panel(anchor_x: float, again := true) -> void:
 	if _panel == null:
 		return
+	var panel := _panel
+	var top := _bar.position.y + _bar.size.y + 4.0
+	var need := (_panel_scroll.get_child(0) as Control).get_combined_minimum_size()
+	_panel_scroll.custom_minimum_size = Vector2(need.x, minf(need.y, size.y - top - 34.0))
 	_panel.reset_size()
 	var w := _panel.size.x
-	_panel.position = Vector2(clampf(anchor_x - w * 0.5, 8.0, size.x - w - 8.0),
-			maxf(_band_top() - _panel.size.y + 10.0, 4.0))
+	_panel.position = Vector2(clampf(anchor_x - w * 0.5, 8.0, size.x - w - 8.0), top)
+	if again:  # 줄바꿈되는 글의 높이는 한 프레임 뒤에야 정해진다
+		await get_tree().process_frame
+		if _panel == panel:
+			_place_panel(anchor_x, false)
 
 
 func _label(text: String, color := Color.WHITE, font_size := 13) -> Label:
@@ -418,66 +494,198 @@ func _panel_button(text: String, cb: Callable) -> Button:
 	return b
 
 
-func _open_plot_panel(plot: int) -> void:
-	var anchor_x := _village.plot_center_x(plot)
-	if GameState.plots.has(plot):
-		var type: String = GameState.plots[plot]["type"]
-		var box := _new_panel("building", Defs.building_name(type), anchor_x)
-		_panel_plot = plot
-		var desc := _label(Defs.BUILDINGS[type]["desc"], COL_TEXT_DIM, 12)
-		box.add_child(desc)
-		var info := _label("")
-		box.add_child(info)
-		_panel_refs["info"] = info
-		var up := _panel_button("", func() -> void: GameState.upgrade(_panel_plot))
-		box.add_child(up)
-		_panel_refs["upgrade"] = up
+## 메뉴에서 여는 패널은 모두 메뉴 단추 아래에 놓는다.
+func _nav_x(_key: String) -> float:
+	return _menu_button.global_position.x + _menu_button.size.x * 0.5
+
+
+# --- 펼침 메뉴 ----------------------------------------------------------------
+
+func _toggle_nav_menu() -> void:
+	if _panel_kind == "nav":
+		_close_panel()
 	else:
-		var box := _new_panel("empty", "빈 터 — 무엇을 지을까요?", anchor_x)
-		_panel_plot = plot
-		var buttons := {}
-		for type: String in Defs.BUILD_MENU:
-			var b := _panel_button("", _build_and_show.bind(plot, type))
-			b.tooltip_text = Defs.BUILDINGS[type]["desc"]
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			box.add_child(b)
-			buttons[type] = b
-		_panel_refs["build"] = buttons
+		_open_nav_menu()
+
+
+func _open_nav_menu() -> void:
+	_village.cancel_placement()
+	var box := _new_panel("nav", "", _nav_x("menu"))
+	(_panel_refs["title"] as Label).visible = false
+	_panel.custom_minimum_size.x = 0
+	var expedition := "원정"
+	if not GameState.reports.is_empty():
+		expedition = "원정 ● 결과 확인"
+	elif not GameState.expeditions.is_empty():
+		expedition = "원정 (%d팀 나가 있음)" % GameState.expeditions.size()
+	for item: Array in [
+		["건축 (B)", _open_build_menu],
+		[expedition, _open_expedition_panel],
+		["생존자", _open_survivors_panel],
+		["설정", _open_menu_panel],
+		["띠 접기 (H)", set_collapsed.bind(true)],
+	]:
+		var b := _panel_button(item[0], item[1])
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(150, 30)
+		box.add_child(b)
+	if not GameState.minerals.is_empty():
+		box.add_child(HSeparator.new())
+		for id: String in Defs.MINERAL_ORDER:
+			var n := int(GameState.minerals.get(id, 0))
+			if n > 0:
+				var l := _label("%s  %d" % [Defs.MINERALS[id]["name"], n], Defs.MINERALS[id]["color"], 12)
+				l.custom_minimum_size.x = 0
+				box.add_child(l)
+
+
+# --- 건축 메뉴 ----------------------------------------------------------------
+
+## 바 아래에 가로줄로 펼쳐진다: 종류 탭, 그 옆으로 건물 카드. 카드를 누른 채 땅으로 끌어다 놓으면 지어지고
+## (눌렀다 떼고 땅을 눌러도 된다), 고르는 순간 줄은 닫힌다.
+func _open_build_menu() -> void:
+	_village.cancel_placement()
+	var box := _new_panel("build", "", size.x * 0.5)
+	(_panel_refs["title"] as Label).visible = false
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	box.add_child(row)
+	var tabs := VBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 3)
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(tabs)
+	for cat: Dictionary in Defs.BUILD_CATEGORIES:
+		var tab := _panel_button(cat["name"], _set_build_category.bind(cat["id"]))
+		tab.toggle_mode = true
+		tab.button_pressed = cat["id"] == _build_category
+		tab.custom_minimum_size = Vector2(60, 26)
+		tabs.add_child(tab)
+	row.add_child(VSeparator.new())
+	var refs := {}
+	for cat: Dictionary in Defs.BUILD_CATEGORIES:
+		if cat["id"] != _build_category:
+			continue
+		for type: String in cat["types"]:
+			var card := _build_card(type)
+			row.add_child(card)
+			refs[type] = card
+	_panel_refs["cards"] = refs
 	_refresh_panel()
 
 
-func _build_and_show(plot: int, type: String) -> void:
-	if GameState.build(plot, type):
-		_open_plot_panel(plot)
+func _set_build_category(id: String) -> void:
+	_build_category = id
+	_open_build_menu.call_deferred()
+
+
+func _build_card(type: String) -> Button:
+	var card := Button.new()
+	card.focus_mode = Control.FOCUS_NONE
+	card.custom_minimum_size = Vector2(96, 92)
+	card.tooltip_text = "%s\n누른 채 땅으로 끌어다 놓으세요." % Defs.BUILDINGS[type]["desc"]
+	card.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	card.button_down.connect(_start_placing.bind(type))
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 4)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.alignment = BoxContainer.ALIGNMENT_END
+	card.add_child(v)
+	var icon := TextureRect.new()
+	icon.texture = _village.building_texture(type, 1)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(0, 46)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(icon)
+	for text: Array in [[Defs.building_name(type), Color.WHITE], [Defs.format_cost(Defs.cost(type, 0)), COL_TEXT_DIM]]:
+		var l := Label.new()
+		l.text = text[0]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 12)
+		l.add_theme_color_override("font_color", text[1])
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(l)
+	return card
+
+
+func _start_placing(type: String) -> void:
+	_village.begin_placement(type)
+
+
+# --- 건물 패널 ----------------------------------------------------------------
+
+func _open_building_panel(id: int) -> void:
+	if not GameState.buildings.has(id):
+		return
+	var type: String = GameState.buildings[id]["type"]
+	var def: Dictionary = Defs.BUILDINGS[type]
+	var box := _new_panel("building", Defs.building_name(type), _village.building_anchor_x(id))
+	_panel_building = id
+	box.add_child(_label(def["desc"], COL_TEXT_DIM, 12))
+	var info := _label("")
+	box.add_child(info)
+	_panel_refs["info"] = info
+	if Defs.max_level(type) != 1:
+		var up := _panel_button("", func() -> void: GameState.upgrade(_panel_building))
+		box.add_child(up)
+		_panel_refs["upgrade"] = up
+	var repairs := {}
+	for option: Dictionary in def.get("repair", []):
+		var rb := _panel_button("고쳐서 %s(으)로 쓰기  —  %s" % [Defs.building_name(option["into"]),
+				Defs.format_cost(option["cost"])], _repair_and_show.bind(option))
+		box.add_child(rb)
+		repairs[rb] = option
+	_panel_refs["repairs"] = repairs
+	if def.get("buildable", false) or id == 0:
+		box.add_child(_panel_button("옮기기", func() -> void:
+			_village.begin_placement(GameState.buildings[_panel_building]["type"], _panel_building)))
+	if id != 0:
+		var gain := Defs.salvage(type)
+		var text: String = def.get("remove_label", "철거")
+		if not gain.is_empty():
+			text += "  (+%s)" % Defs.format_cost(gain)
+		box.add_child(_panel_button(text, func() -> void:
+			var target := _panel_building
+			_close_panel()
+			GameState.demolish(target)))
+	_refresh_panel()
+
+
+func _repair_and_show(option: Dictionary) -> void:
+	var id := _panel_building
+	if GameState.repair(id, option):
+		_open_building_panel(id)
 
 
 func _refresh_panel() -> void:
 	match _panel_kind:
 		"building":
 			_refresh_building_panel()
-		"empty":
-			var buttons: Dictionary = _panel_refs["build"]
-			for type: String in buttons:
-				var cost := Defs.cost(type, 0)
-				var b: Button = buttons[type]
-				b.text = "%s  —  %s" % [Defs.building_name(type), Defs.format_cost(cost)]
-				b.disabled = not GameState.can_afford(cost)
+		"expedition":
+			_refresh_expedition_panel()
+		"survivors":
+			_refresh_survivors_panel()
+		"build":
+			var cards: Dictionary = _panel_refs["cards"]
+			for type: String in cards:
+				(cards[type] as Button).disabled = not GameState.can_afford(Defs.cost(type, 0))
 
 
 func _refresh_building_panel() -> void:
 	var gs := GameState
-	if not gs.plots.has(_panel_plot):
+	if not gs.buildings.has(_panel_building):
 		_close_panel()
 		return
-	var p: Dictionary = gs.plots[_panel_plot]
+	var p: Dictionary = gs.buildings[_panel_building]
 	var type: String = p["type"]
 	var level: int = p["level"]
 	var def: Dictionary = Defs.BUILDINGS[type]
-	(_panel_refs["title"] as Label).text = "%s  Lv.%d" % [def["name"], level]
+	var leveled := Defs.max_level(type) != 1
+	(_panel_refs["title"] as Label).text = "%s  Lv.%d" % [def["name"], level] if leveled else String(def["name"])
 
 	var lines: PackedStringArray = []
 	if type == "campfire":
-		lines.append("마을 등급 %d · 건설 칸 %d" % [level, Defs.building_plots(level)])
+		lines.append("마을 등급 %d" % level)
 		lines.append("연료 소모 %.1f/분" % ((Defs.CAMPFIRE_FUEL_BASE + Defs.CAMPFIRE_FUEL_PER_LEVEL * (level - 1)) * 60.0))
 		lines.append("주변 수색: 고철 %.1f/분" % (Defs.CAMPFIRE_SCRAP_PER_LEVEL * level * gs.efficiency * 60.0))
 		lines.append("불이 타는 중" if gs.fire_lit else "불이 꺼짐 — 생산 효율 절반")
@@ -486,7 +694,7 @@ func _refresh_building_panel() -> void:
 		lines.append("수용 %d명" % cap)
 	var slots := Defs.slots(type, level)
 	if slots > 0:
-		var workers := gs.workers_at(_panel_plot)
+		var workers := gs.workers_at(_panel_building)
 		lines.append("일꾼 %d/%d: %s" % [workers.size(), slots, ", ".join(workers) if not workers.is_empty() else "없음"])
 		var produce: Dictionary = def.get("produce", {})
 		for k: String in produce:
@@ -495,16 +703,181 @@ func _refresh_building_panel() -> void:
 		var consume: Dictionary = def.get("consume", {})
 		for k: String in consume:
 			lines.append("소비: %s %.1f/분" % [Defs.RESOURCE_NAMES[k], float(consume[k]) * workers.size() * 60.0])
-	(_panel_refs["info"] as Label).text = "\n".join(lines)
+	var info: Label = _panel_refs["info"]
+	info.text = "\n".join(lines)
+	info.visible = not lines.is_empty()
 
-	var cost := Defs.cost(type, level)
-	var up: Button = _panel_refs["upgrade"]
-	up.text = "Lv.%d로 올리기  —  %s" % [level + 1, Defs.format_cost(cost)]
-	up.disabled = not gs.can_afford(cost)
+	var repairs: Dictionary = _panel_refs.get("repairs", {})
+	for rb: Button in repairs:
+		rb.disabled = not gs.can_afford(repairs[rb]["cost"])
+	if _panel_refs.has("upgrade"):
+		var cost := Defs.cost(type, level)
+		var up: Button = _panel_refs["upgrade"]
+		up.text = "Lv.%d로 올리기  —  %s" % [level + 1, Defs.format_cost(cost)]
+		up.disabled = not gs.can_afford(cost)
+
+
+# --- 원정 / 생존자 / 메뉴 -----------------------------------------------------
+
+## 원정 패널: 돌아온 원정의 결과, 다녀오는 중인 원정, 보낼 수 있는 목적지.
+func _open_expedition_panel() -> void:
+	var gs := GameState
+	var box := _new_panel("expedition", "원정", _nav_x("expedition"))
+	_panel_refs["signature"] = _expedition_signature()
+	box.add_child(_label("생존자를 마을 밖으로 보내 물자를 구해 옵니다. 떠난 사람은 돌아올 때까지 마을 일을 하지 못합니다.", COL_TEXT_DIM, 12))
+	if not gs.gear.is_empty():
+		var gear_label := _label("가진 장비: %s" % Defs.format_gear(gs.gear), COL_GOOD, 12)
+		var tips: PackedStringArray = []
+		for id: String in Defs.GEAR_ORDER:
+			if gs.gear_count(id) > 0:
+				tips.append("%s — %s" % [Defs.GEAR[id]["name"], Defs.GEAR[id]["desc"]])
+		gear_label.tooltip_text = "\n".join(tips)
+		gear_label.mouse_filter = Control.MOUSE_FILTER_STOP
+		box.add_child(gear_label)
+
+	for i in gs.reports.size():
+		var r: Dictionary = gs.reports[i]
+		var got: PackedStringArray = []
+		if not (r["loot"] as Dictionary).is_empty():
+			got.append(Defs.format_cost(r["loot"]))
+		for id: String in r["gear"]:
+			got.append("%s 발견!" % Defs.GEAR[id]["name"])
+		if not (r.get("minerals", []) as Array).is_empty():
+			got.append("희귀 광물: %s" % Defs.format_minerals(r["minerals"]))
+		var text := "%s에서 돌아옴 (%s)\n%s" % [Defs.EXPEDITIONS[r["dest"]]["name"],
+				", ".join(PackedStringArray(r["members"])), " · ".join(got)]
+		if r["poor"]:
+			text += "\n험한 꼴을 당해 대부분 두고 왔습니다."
+		box.add_child(_label(text, COL_BAD if r["poor"] else COL_GOOD))
+		box.add_child(_panel_button("확인", GameState.dismiss_report.bind(i)))
+
+	var active := {}
+	for e in gs.expeditions:
+		var l := _label("")
+		box.add_child(l)
+		active[e["dest"]] = l
+	_panel_refs["active"] = active
+
+	var party := HBoxContainer.new()
+	party.add_theme_constant_override("separation", 6)
+	party.add_child(_label_fit("보낼 인원"))
+	var minus := _panel_button(" − ", _change_party.bind(-1))
+	var count := _label_fit(str(_party_size))
+	var plus := _panel_button(" + ", _change_party.bind(1))
+	party.add_child(minus)
+	party.add_child(count)
+	party.add_child(plus)
+	box.add_child(party)
+	_panel_refs["party"] = count
+
+	var buttons := {}
+	for dest: String in Defs.EXPEDITION_ORDER:
+		var def: Dictionary = Defs.EXPEDITIONS[dest]
+		var b := _panel_button("", func() -> void: GameState.send_expedition(dest, _party_size))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var gear_names: PackedStringArray = []
+		for id: String in def.get("gear", {}):
+			gear_names.append(Defs.GEAR[id]["name"])
+		b.tooltip_text = "%s\n가끔 발견: %s" % [def["desc"], ", ".join(gear_names)]
+		box.add_child(b)
+		buttons[dest] = b
+	_panel_refs["dests"] = buttons
+	_refresh_expedition_panel()
+
+
+## 패널을 통째로 다시 만들어야 하는 변화(원정이 떠나거나 돌아옴, 결과 확인)를 알아채기 위한 값
+func _expedition_signature() -> String:
+	var gs := GameState
+	var dests: PackedStringArray = []
+	for e in gs.expeditions:
+		dests.append(e["dest"])
+	return "%s|%d|%s" % [",".join(dests), gs.reports.size(), Defs.format_gear(gs.gear)]
+
+
+func _change_party(by: int) -> void:
+	_party_size = clampi(_party_size + by, 1, Defs.EXPEDITION_MAX_PARTY)
+	_refresh_expedition_panel()
+
+
+func _refresh_expedition_panel() -> void:
+	var gs := GameState
+	if _panel_refs.get("signature", "") != _expedition_signature():
+		_open_expedition_panel.call_deferred()
+		return
+	(_panel_refs["party"] as Label).text = "%d명" % _party_size
+	var active: Dictionary = _panel_refs["active"]
+	for e in gs.expeditions:
+		if active.has(e["dest"]):
+			(active[e["dest"]] as Label).text = "다녀오는 중: %s (%s) · %s 남음" % [Defs.EXPEDITIONS[e["dest"]]["name"],
+					", ".join(PackedStringArray(e["members"])), Defs.format_minutes(e["remaining"])]
+	var buttons: Dictionary = _panel_refs["dests"]
+	for dest: String in buttons:
+		var def: Dictionary = Defs.EXPEDITIONS[dest]
+		var b: Button = buttons[dest]
+		var why := gs.expedition_blocker(dest, _party_size)
+		var text := "%s  [%s]\n%s · 위험 %s · %s" % [def["name"], Defs.EXPEDITION_KINDS[def["kind"]],
+				Defs.format_minutes(gs.expedition_seconds(dest, _party_size)), Defs.RISK_NAMES[int(def["risk"])],
+				Defs.format_cost(gs.expedition_supplies(dest, _party_size))]
+		if why != "":
+			text += "\n— %s" % why
+		b.text = text
+		b.disabled = why != ""
+
+
+func _label_fit(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 13)
+	return l
+
+
+func _open_survivors_panel() -> void:
+	var gs := GameState
+	var box := _new_panel("survivors", "생존자 %d/%d" % [gs.survivors.size(), gs.capacity()], _nav_x("survivors"))
+	box.add_child(_label("직업은 언제든 바꿀 수 있습니다. 경험치는 직업별로 따로 쌓입니다.", COL_TEXT_DIM, 11))
+	var sig: PackedStringArray = []
+	for i in gs.survivors.size():
+		var s: Dictionary = gs.survivors[i]
+		var role := gs.role_of(s)
+		sig.append("%s:%s:%d:%s" % [s["name"], role, gs.role_level(s), s["away"]])
+		var days := int((gs.elapsed - float(s["joined"])) / GameState.SECONDS_PER_DAY)
+		var health: Array = gs.health_of(s)
+		box.add_child(HSeparator.new())
+		box.add_child(_label("%s (%s) · 함께한 지 %d일" % [s["name"], Defs.gender_of(s["name"]), days], COL_ACCENT, 14))
+		var prog: Array = Defs.role_progress(gs.role_xp(s))
+		var xp_text := "최고 단계" if prog[1] == 0 else "다음 단계까지 %s" % Defs.format_minutes(prog[1] - prog[0])
+		box.add_child(_label("%s 숙련 %d단계 (%s)\n%s" % [Defs.ROLES[role]["name"], gs.role_level(s), xp_text,
+				gs.activity_of(s)], Color.WHITE, 12))
+		box.add_child(_label("건강: %s" % health[0], COL_BAD if health[1] else COL_GOOD, 12))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 3)
+		for r: String in Defs.ROLE_ORDER:
+			var other_level := gs.role_level(s, r)
+			var b := _panel_button(Defs.ROLES[r]["name"] + (" %d" % other_level if other_level > 1 else ""),
+					GameState.set_role.bind(i, r))
+			b.toggle_mode = true
+			b.button_pressed = r == role
+			b.disabled = s["away"]
+			b.custom_minimum_size = Vector2(56, 24)
+			b.add_theme_font_size_override("font_size", 12)
+			b.tooltip_text = "%s\n%s" % [Defs.ROLES[r]["desc"], Defs.ROLES[r]["perk"]]
+			row.add_child(b)
+		box.add_child(row)
+	_panel_refs["signature"] = "|".join(sig)
+
+
+## 직업이나 단계가 바뀌면 생존자 패널을 다시 만든다
+func _refresh_survivors_panel() -> void:
+	var gs := GameState
+	var sig: PackedStringArray = []
+	for s in gs.survivors:
+		sig.append("%s:%s:%d:%s" % [s["name"], gs.role_of(s), gs.role_level(s), s["away"]])
+	if "|".join(sig) != _panel_refs.get("signature", ""):
+		_open_survivors_panel.call_deferred()
 
 
 func _open_menu_panel() -> void:
-	var box := _new_panel("menu", "Rustvale", size.x - 140.0)
+	var box := _new_panel("menu", "설정", _nav_x("menu"))
 	var pin := CheckButton.new()
 	pin.text = "항상 위에 표시"
 	pin.focus_mode = Control.FOCUS_NONE
@@ -513,6 +886,10 @@ func _open_menu_panel() -> void:
 	box.add_child(pin)
 	box.add_child(_panel_button("띠 접기 (H)", set_collapsed.bind(true)))
 	box.add_child(_panel_button("게임 종료", _quit))
+	box.add_child(_panel_button("화면 처음 위치로 (Home)", func() -> void:
+		_village.reset_view()
+		_close_panel()))
+	box.add_child(_label("마우스 휠 = 확대/축소, 빈 곳을 끌기 = 화면 이동", COL_TEXT_DIM, 11))
 	box.add_child(_label("트레이 아이콘: 왼쪽 클릭 = 접기/펼치기, 오른쪽 클릭 = 메뉴", COL_TEXT_DIM, 11))
 
 
@@ -529,6 +906,8 @@ func _open_summary_panel() -> void:
 	var arrivals: Array = s["arrivals"]
 	if not arrivals.is_empty():
 		box.add_child(_label("새 식구: %s" % ", ".join(PackedStringArray(arrivals)), COL_ACCENT))
+	if not GameState.reports.is_empty():
+		box.add_child(_label("돌아온 원정대 %d팀 — 원정 메뉴에서 결과를 확인하세요." % GameState.reports.size(), COL_ACCENT))
 	box.add_child(_panel_button("확인", _close_panel))
 	GameState.offline_summary = {}
 
