@@ -87,6 +87,11 @@ var _walkers := {}                   # 나무꾼·광부 이름 → {pos, t}: �
 var _gather_seen := {}               # "tree"/"rock" → {id, pos}: 사라지면 그 자리에 먼지를 낸다
 
 var _back: Node2D
+## 땅과 바깥 숲(_back)은 거의 바뀌지 않는데 그림이 수천 장이라, 매 장면 그리면 느리다.
+## 따로 둔 그림판(_back_port)에 한 번만 그려 두고, 화면에는 그 한 장(_back_view)만 보여 준다.
+var _back_port: SubViewport
+var _back_view: Sprite2D
+var _back_key := -1   # 그려 둔 땅이 어떤 상태의 것인지 (달라지면 다시 그린다)
 var _main: Node2D
 var _front: Node2D
 var _overlay: Node2D
@@ -120,7 +125,23 @@ var _place_dragged := false
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
-	_back = _add_layer(_draw_back)
+	_back_port = SubViewport.new()
+	_back_port.transparent_bg = true
+	_back_port.disable_3d = true
+	_back_port.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+	_back_port.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(_back_port)
+	_back = Node2D.new()
+	_back.draw.connect(_draw_back)
+	_back_port.add_child(_back)
+	_back_view = Sprite2D.new()
+	_back_view.centered = false
+	_back_view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_back_view.texture = _back_port.get_texture()
+	var premult := CanvasItemMaterial.new()   # 그림판의 그림은 투명도가 이미 곱해져 있다: 그대로 겹쳐야 가장자리가 어두워지지 않는다
+	premult.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+	_back_view.material = premult
+	add_child(_back_view)
 	_main = _add_layer(_draw_main)
 	_front = _add_layer(_draw_front)
 	_overlay = _add_layer(_draw_overlay)
@@ -128,6 +149,7 @@ func _ready() -> void:
 	resized.connect(_apply_view)
 	GameState.changed.connect(_on_state_changed)
 	_apply_view()
+	_bake_back()
 
 
 ## 그리는 층은 Node2D 로 둔다. 크기 없는 Control 은 위치가 화면 밖(음수)으로 나가면 통째로 그려지지 않는다.
@@ -143,7 +165,7 @@ func _process(delta: float) -> void:
 	_tick_haulers(delta)
 	# 밤에는 땅과 건물을 푸르스름하게 어둡게 한다 (글자와 비는 그대로)
 	var tint := Color.WHITE.lerp(Color(0.46, 0.52, 0.78), GameState.darkness())
-	_back.modulate = tint
+	_back_view.modulate = tint
 	_main.modulate = tint
 	_front.modulate = tint
 	_main.queue_redraw()
@@ -151,8 +173,11 @@ func _process(delta: float) -> void:
 
 
 func _on_state_changed() -> void:
-	_back.queue_redraw()  # 길을 깔거나 땅이 넓어졌을 수 있다
-	if GameState.campfire_level() != _wild_level:
+	_sorted_stale = true
+	_rects_stale = true
+	var grew := GameState.campfire_level() != _wild_level   # 땅을 다시 그리면 _wild_level 이 맞춰지므로 먼저 본다
+	_bake_back()  # 길을 깔거나 땅이 넓어졌을 수 있다
+	if grew:
 		_front.queue_redraw()
 		view_changed.emit()
 
@@ -218,9 +243,10 @@ func _apply_view() -> void:
 	var bounds := _content_world_rect()
 	_cam = _cam.clamp(bounds.position, bounds.end)
 	var offset := (_anchor() - _cam * _zoom).round()
-	for layer: Node2D in [_back, _main, _front]:
+	for layer: Node2D in [_back_view, _main, _front]:
 		layer.position = offset
 		layer.scale = Vector2(_zoom, _zoom)
+	_rects_stale = true
 	view_changed.emit()
 
 
@@ -294,9 +320,17 @@ func _content_world_rect() -> Rect2:
 
 
 ## 화면에서 무언가 그려지는 사각형들 (클릭 통과 영역 계산용). 땅과 숲, 그 위로 솟은 건물 그림.
+var _rects: Array[Rect2] = []
+var _rects_stale := true
+
+
 func content_rects() -> Array[Rect2]:
+	if not _rects_stale:
+		return _rects   # 화면을 움직이거나 마을이 바뀌기 전에는 그대로다 (건물마다 다시 재지 않는다)
+	_rects_stale = false
 	var view := Rect2(Vector2.ZERO, size)
 	var out: Array[Rect2] = []
+	_rects = out
 	var content := _rect_to_screen(_content_world_rect().grow(-3.0 * HALF_W)).intersection(view)
 	if content.has_area():
 		out.append(content)
@@ -538,6 +572,32 @@ func _wild_color(d: float) -> Color:
 
 
 # --- 그리기 ----------------------------------------------------------------
+
+## 땅을 그림판에 다시 그려 둔다. 땅에 영향을 주는 것(마을 등급, 건물의 종류와 자리)이 그대로면 아무것도 하지 않는다.
+func _bake_back() -> void:
+	var state: Array[int] = [GameState.campfire_level()]
+	for id: int in GameState.buildings:
+		var b: Dictionary = GameState.buildings[id]
+		state.append(hash(b["type"]))
+		state.append(int(b["x"]) * 4096 + int(b["y"]))
+	var key := hash(state)
+	if key == _back_key:
+		return
+	_back_key = key
+	if GameState.campfire_level() != _wild_level:
+		_rebuild_wild()
+	# 그림판은 땅과 둘레 숲을 다 담을 만큼만: 그려지는 것들의 자리를 모아 크기를 정한다
+	var area := _content_world_rect()
+	for list: Array[Dictionary] in [_wild_tiles, _wild_blobs, _ponds, _wild_tufts, _wild_back]:
+		for t in list:
+			area = area.merge(Rect2(t["pos"], (t["tex"] as Texture2D).get_size()))
+	area = Rect2(area.position.floor(), area.size.ceil() + Vector2.ONE)
+	_back_port.size = Vector2i(area.size)
+	_back.position = -area.position
+	_back_view.offset = area.position
+	_back.queue_redraw()
+	_back_port.render_target_update_mode = SubViewport.UPDATE_ONCE
+
 
 func _draw_back() -> void:
 	if GameState.campfire_level() != _wild_level:
@@ -843,8 +903,11 @@ func _draw_rain_splashes() -> void:
 	var level := GameState.campfire_level()
 	var bx0 := floori(view.position.x / SPLASH_BLOCK.x)
 	var by0 := floori(view.position.y / SPLASH_BLOCK.y)
+	var sparse := _zoom < 1.0   # 멀리 줄이면 토막이 많아진다: 절반만 쓴다 (작아서 티가 나지 않는다)
 	for bx in range(bx0, floori(view.end.x / SPLASH_BLOCK.x) + 1):
 		for by in range(by0, floori(view.end.y / SPLASH_BLOCK.y) + 1):
+			if sparse and (bx + by) & 1 == 1:
+				continue
 			var h := Defs.cell_hash(Vector2i(bx * 3 + 811, by * 5 - 97))
 			var period := 0.8 + float(h % 70) / 100.0
 			var clock := _time + float((h >> 7) % 1000) / 1000.0 * period
@@ -878,30 +941,59 @@ func _draw_rain_splashes() -> void:
 				_main.draw_rect(Rect2((at + Vector2(1.0 + t * 3.0, -hop)).round(), Vector2.ONE), col)
 
 
+var _sorted_buildings: Array[Dictionary] = []   # { y, id, base } 기준 y 순서. 땅에 까는 것(길)은 빠진다
+var _sorted_stale := true
+
+
+func _sort_buildings() -> void:
+	_sorted_stale = false
+	_sorted_buildings.clear()
+	for id: int in GameState.buildings:
+		var b: Dictionary = GameState.buildings[id]
+		if Defs.BUILDINGS[b["type"]].get("flat", false):
+			continue
+		var base := _building_base(b)
+		_sorted_buildings.append({"y": base.y - Defs.building_size(b["type"]) * HALF_H, "id": id, "base": base})
+	_sorted_buildings.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["y"] < b["y"])
+
+
 func _draw_main() -> void:
 	_draw_river_flow()
 	if GameState.is_raining():
 		_draw_rain_splashes()
 	# 화면 아래쪽에 있는 것이 위에 그려지도록 기준 y 순서로 그린다.
 	# 건물·생존자를 정렬한 뒤, 이미 정렬돼 있는 가장자리 숲과 번갈아 가며 그린다.
-	var items: Array[Dictionary] = []
-	for id: int in GameState.buildings:
-		var b: Dictionary = GameState.buildings[id]
-		if Defs.BUILDINGS[b["type"]].get("flat", false):
-			continue
-		var n := Defs.building_size(b["type"])
-		items.append({"y": _building_base(b).y - n * HALF_H, "id": id})
+	# 화면에 보이지 않는 것은 건너뛴다 (그림은 아래 가운데가 기준이라 아래쪽과 좌우로 넉넉히 잡는다)
+	var seen := Rect2((-_main.position) / _zoom, size / _zoom).grow_individual(140.0, 40.0, 140.0, 240.0)
+	# 건물은 자리가 거의 바뀌지 않는다: 순서를 매겨 둔 목록(_sorted_buildings)을 쓰고, 움직이는 것(사람, 쓰러지는 나무)만 매번 정렬해 끼워 넣는다
+	if _sorted_stale:
+		_sort_buildings()
+	var moving: Array[Dictionary] = []
 	for s: Dictionary in _survivor_spots():
-		items.append({"y": s["pos"].y + float(s.get("sort", 0.0)), "survivor": s})
+		moving.append({"y": s["pos"].y + float(s.get("sort", 0.0)), "survivor": s})
 	# 쓰러지는 나무와 밑동도 서 있던 자리의 순서대로 그린다 (앞에 있는 건물·사람에게 가려진다)
 	_falls = _falls.filter(func(f: Dictionary) -> bool: return _time - float(f["start"]) < FALL_SECONDS + float(f.get("stay", STUMP_STAY)) + STUMP_FADE)
 	for f in _falls:
-		items.append({"y": float(f["base"].y) - 0.01, "fall": f})
-	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["y"] < b["y"])
+		moving.append({"y": float(f["base"].y) - 0.01, "fall": f})
+	moving.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["y"] < b["y"])
+	var items: Array[Dictionary] = []
+	var m := 0
+	for it in _sorted_buildings:
+		if not seen.has_point(it["base"]) or not GameState.buildings.has(it["id"]):
+			continue
+		while m < moving.size() and moving[m]["y"] < it["y"]:
+			items.append(moving[m])
+			m += 1
+		items.append(it)
+	while m < moving.size():
+		items.append(moving[m])
+		m += 1
 	var e := 0
+	var edge_seen := seen.grow_individual(60.0, 160.0, 0.0, 0.0)   # 가장자리 숲은 그림의 왼쪽 위가 기준이다
 	for it in items:
 		while e < _wild_edge.size() and _wild_edge[e]["y"] <= it["y"]:
-			_main.draw_texture(_wild_edge[e]["tex"], _wild_edge[e]["pos"], _wild_edge[e]["mod"])
+			if edge_seen.has_point(_wild_edge[e]["pos"]):
+				_main.draw_texture(_wild_edge[e]["tex"], _wild_edge[e]["pos"], _wild_edge[e]["mod"])
 			e += 1
 		if it.has("id"):
 			_draw_building(it["id"])
@@ -910,7 +1002,8 @@ func _draw_main() -> void:
 		else:
 			_draw_survivor(it["survivor"])
 	while e < _wild_edge.size():
-		_main.draw_texture(_wild_edge[e]["tex"], _wild_edge[e]["pos"], _wild_edge[e]["mod"])
+		if edge_seen.has_point(_wild_edge[e]["pos"]):
+			_main.draw_texture(_wild_edge[e]["tex"], _wild_edge[e]["pos"], _wild_edge[e]["mod"])
 		e += 1
 	_draw_dust()
 	_draw_fx()

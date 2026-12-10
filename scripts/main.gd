@@ -611,9 +611,11 @@ func _build_card(type: String) -> Button:
 	card.add_child(v)
 	var icon := TextureRect.new()
 	# 그림의 빈 둘레를 잘라 내고 보여 준다 (벽처럼 틀에 비해 작은 그림이 메뉴에서 콩알만 해지지 않게)
-	var full: Texture2D = _village.building_texture(type, 1)
-	if full == null and Defs.BUILDINGS[type].get("flat", false):
-		full = load("res://assets/sprites/tile_path.png")   # 땅에 까는 것은 건물 그림이 없다: 바닥 타일을 보여 준다
+	var full: Texture2D
+	if Defs.BUILDINGS[type].get("flat", false):
+		full = load("res://assets/sprites/tile_path.png")   # 땅에 까는 것은 건물 그림이 없다: 바닥 타일을 보여 준다 (없는 그림을 찾다 오류를 남기지 않게 먼저 가른다)
+	else:
+		full = _village.building_texture(type, 1)
 	var used := full.get_image().get_used_rect() if full != null else Rect2i()
 	if used.has_area():
 		var cut := AtlasTexture.new()
