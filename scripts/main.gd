@@ -646,6 +646,9 @@ func _open_building_panel(id: int) -> void:
 	_panel_refs["info"] = info
 	if Defs.max_level(type) != 1 and not (type == "bridge" and GameState.bridge_fixed()):
 		var up := _panel_button("", func() -> void:
+			if GameState.buildings[_panel_building]["type"] in ["wall", "gate"]:
+				GameState.upgrade_fence(_panel_building)   # 이어진 벽과 문을 한꺼번에
+				return
 			GameState.upgrade(_panel_building)
 			if GameState.buildings[_panel_building]["type"] == "bridge":
 				_open_building_panel(_panel_building))
@@ -754,6 +757,8 @@ func _refresh_building_panel() -> void:
 				miners.append("%s %d%%" % [s["name"], int(round(gs.ore_chance(s, true) * 100.0))])
 		lines.append("한 번 캘 때(%d초) 광물을 찾을 확률" % int(Defs.MINE_SECONDS))
 		lines.append(", ".join(miners) if not miners.is_empty() else "광부가 없습니다. 생존자 메뉴에서 광부로 바꾸세요.")
+	if type == "wall" or type == "gate":
+		lines.append("지금: %s" % Defs.FENCE_STAGES[clampi(level, 1, 3)])
 	var cap := Defs.capacity(type, level)
 	if cap > 0:
 		lines.append("수용 %d명" % cap)
@@ -785,6 +790,11 @@ func _refresh_building_panel() -> void:
 		var cost := Defs.cost(type, level)
 		var up: Button = _panel_refs["upgrade"]
 		up.text = "Lv.%d로 올리기  —  %s" % [level + 1, Defs.format_cost(cost)]
+		if type == "wall" or type == "gate":
+			cost = gs.fence_cost(_panel_building)
+			up.visible = level < Defs.max_level(type)
+			if up.visible:
+				up.text = "이어진 %d칸: %s  —  %s" % [gs.fence_group(_panel_building).size(), Defs.FENCE_STAGES[level + 1], Defs.format_cost(cost)]
 		up.disabled = not gs.can_afford(cost)
 		var short: Array[String] = gs.over_storage(cost)
 		if not short.is_empty():

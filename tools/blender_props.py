@@ -679,13 +679,18 @@ def garden_extra(stage):
     render("garden_extra_%d" % stage)
 
 
-def wall_piece(kind):
+def wall_piece(kind, stage=1):
     """벽(1칸)의 조각. 게임이 이웃한 벽·문 쪽으로 반 칸짜리 조각을 이어 붙인다.
-    post: 가운데 기둥. xp/xn/yp/yn: 기둥에서 +x/-x/+y/-y 쪽 칸 끝까지 가는 반 칸짜리 울(함석과 널을 덧댄 것)."""
+    post: 가운데 기둥. xp/xn/yp/yn: 기둥에서 +x/-x/+y/-y 쪽 칸 끝까지 가는 반 칸짜리 울(함석과 널을 덧댄 것).
+    2단계: 철판을 덧대고 쇠띠로 죈다. 3단계: 기둥을 높이고 위에 철조망을 두 줄 두른다."""
     reset()
     if kind == "post":
-        box((0, 0, 0.40), (0.13, 0.13, 0.80), "oldwood")
-        box((0, 0, 0.82), (0.17, 0.17, 0.05), "bark")
+        tall = 0.80 if stage < 3 else 1.02
+        box((0, 0, tall / 2), (0.13, 0.13, tall), "oldwood" if stage == 1 else "iron")
+        box((0, 0, tall + 0.02), (0.17, 0.17, 0.05), "bark" if stage == 1 else "rust")
+        if stage >= 2:
+            for z in (0.20, 0.56):
+                box((0, 0, z), (0.15, 0.15, 0.05), "rust")                  # 쇠띠
     else:
         along_x = kind[0] == "x"
         sign = 1 if kind[1] == "p" else -1
@@ -697,28 +702,52 @@ def wall_piece(kind):
         put(0.25, 0, 0.36, 0.50, 0.05, 0.62, "rust" if tin else "oldwood")   # 판
         for n in range(4):                                                  # 함석 골 / 널 이음
             put(0.07 + n * 0.125, 0, 0.36, 0.03, 0.065, 0.62, "iron" if tin else "wood")
-        put(0.25, 0, 0.66, 0.50, 0.08, 0.05, "wood")                        # 위 가로대
-        put(0.25, 0, 0.12, 0.50, 0.08, 0.05, "bark")                        # 아래 가로대
-        put(0.36, 0, 0.72, 0.10, 0.06, 0.10, "steel" if tin else "rust")    # 덧댄 조각
-    render("wall_" + kind, n=1)
+        put(0.25, 0, 0.66, 0.50, 0.08, 0.05, "wood" if stage == 1 else "iron")   # 위 가로대
+        put(0.25, 0, 0.12, 0.50, 0.08, 0.05, "bark" if stage == 1 else "iron")   # 아래 가로대
+        if stage == 1:
+            put(0.36, 0, 0.72, 0.10, 0.06, 0.10, "steel" if tin else "rust")    # 덧댄 조각
+        else:
+            for t, z, w, h, m in ((0.15, 0.42, 0.24, 0.40, "pot"), (0.38, 0.34, 0.20, 0.46, "drum_olive" if tin else "pot")):
+                put(t, 0, z, w, 0.085, h, m)                                # 덧댄 철판 (양쪽 면)
+                for dz in (-h / 2 + 0.05, h / 2 - 0.05):                    # 리벳 줄
+                    put(t, 0, z + dz, w - 0.04, 0.10, 0.025, "iron")
+        if stage >= 3:
+            for z in (0.80, 0.94):                                          # 철조망 두 줄과 가시
+                put(0.25, 0, z, 0.50, 0.025, 0.025, "pot")
+                for n in range(2):
+                    put(0.13 + n * 0.25 + (0.08 if z > 0.9 else 0.0), 0, z, 0.025, 0.07, 0.05, "pot")
+    render(("wall_" if stage == 1 else "wall_%d_" % stage) + kind, n=1)
 
 
-def gate(axis):
-    """출입문(1칸): 높은 기둥 둘에 가로대를 걸고, 문짝은 안쪽으로 열어 두었다. axis: 울이 이어지는 방향 (x 또는 y)."""
+def gate(axis, stage=1):
+    """출입문(1칸): 높은 기둥 둘에 가로대를 걸고, 문짝은 안쪽으로 열어 두었다. axis: 울이 이어지는 방향 (x 또는 y).
+    2단계: 쇠기둥에 철판을 덧댄 문짝. 3단계: 가로대 위에 철조망, 기둥에 등."""
     reset()
     def put(along, across, z, size_along, size_across, size_z, mat, **kw):
         loc = (along, across, z) if axis == "x" else (across, along, z)
         size = (size_along, size_across, size_z) if axis == "x" else (size_across, size_along, size_z)
         box(loc, size, mat, **kw)
+    side = -0.24 if axis == "x" else 0.24
     for t in (-0.42, 0.42):
-        put(t, 0, 0.55, 0.14, 0.14, 1.10, "oldwood")                        # 기둥
-        put(t, 0, 1.12, 0.18, 0.18, 0.05, "bark")
-        put(t * 0.98, -0.24 if axis == "x" else 0.24, 0.36, 0.05, 0.44, 0.60, "wood")       # 열어 둔 문짝
-        put(t * 0.98, -0.24 if axis == "x" else 0.24, 0.50, 0.065, 0.44, 0.05, "iron")
-        put(t * 0.98, -0.24 if axis == "x" else 0.24, 0.20, 0.065, 0.44, 0.05, "iron")
-    put(0, 0, 1.00, 0.98, 0.09, 0.09, "bark")                               # 가로대
-    put(0, 0, 0.88, 0.40, 0.03, 0.14, "rust")                               # 매단 팻말
-    render("gate_" + axis, n=1)
+        put(t, 0, 0.55, 0.14, 0.14, 1.10, "oldwood" if stage == 1 else "iron")   # 기둥
+        put(t, 0, 1.12, 0.18, 0.18, 0.05, "bark" if stage == 1 else "rust")
+        put(t * 0.98, side, 0.36, 0.05, 0.44, 0.60, "wood" if stage == 1 else "pot")   # 열어 둔 문짝
+        put(t * 0.98, side, 0.50, 0.065, 0.44, 0.05, "iron" if stage == 1 else "rust")
+        put(t * 0.98, side, 0.20, 0.065, 0.44, 0.05, "iron" if stage == 1 else "rust")
+        if stage >= 2:
+            put(t * 0.98, side, 0.36, 0.075, 0.20, 0.30, "drum_olive")      # 덧댄 철판
+            for z in (0.30, 0.80):
+                put(t, 0, z, 0.16, 0.16, 0.05, "rust")                      # 기둥의 쇠띠
+    put(0, 0, 1.00, 0.98, 0.09, 0.09, "bark" if stage == 1 else "iron")     # 가로대
+    put(0, 0, 0.88, 0.40, 0.03, 0.14, "rust" if stage < 3 else "gold")      # 매단 팻말
+    if stage >= 3:
+        for z in (1.12, 1.24):                                              # 철조망
+            put(0, 0, z, 0.98, 0.025, 0.025, "pot")
+            for n in range(4):
+                put(-0.33 + n * 0.22 + (0.08 if z > 1.2 else 0.0), 0, z, 0.025, 0.07, 0.05, "pot")
+        for t in (-0.42, 0.42):
+            put(t, 0, 1.22, 0.03, 0.03, 0.22, "iron")
+    render(("gate_" if stage == 1 else "gate_%d_" % stage) + axis, n=1)
 
 
 def rounded_block(z0, z1, half, r, mat, grow=0.0, verts=20):
@@ -1049,10 +1078,11 @@ def rain_barrels(stage=1):
 
 JOBS = {"rain_barrels": rain_barrels, "cave": cave, "fishing_spot": fishing_spot, "kitchen": kitchen, "nursery": nursery, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
         "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
-for _k in ("post", "xp", "xn", "yp", "yn"):
-    JOBS["wall_" + _k] = lambda k=_k: wall_piece(k)
-JOBS["gate_x"] = lambda: gate("x")
-JOBS["gate_y"] = lambda: gate("y")
+for _st in (1, 2, 3):
+    for _k in ("post", "xp", "xn", "yp", "yn"):
+        JOBS[("wall_" if _st == 1 else "wall_%d_" % _st) + _k] = lambda k=_k, st=_st: wall_piece(k, st)
+    for _ax in ("x", "y"):
+        JOBS[("gate_" if _st == 1 else "gate_%d_" % _st) + _ax] = lambda ax=_ax, st=_st: gate(ax, st)
 for _st in (2, 3):
     for _fn in (woodpile, herb_garden, nursery, fishing_spot, rain_barrels):
         JOBS[staged(_fn.__name__, _st)] = lambda fn=_fn, st=_st: fn(st)

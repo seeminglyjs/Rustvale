@@ -696,6 +696,51 @@ func repair(id: int, option: Dictionary) -> bool:
 	return true
 
 
+## 그 벽·출입문과 이어져 있고 레벨이 같은 벽·출입문들 (한꺼번에 올린다)
+func fence_group(id: int) -> Array[int]:
+	var out: Array[int] = []
+	if not buildings.has(id) or not buildings[id]["type"] in ["wall", "gate"]:
+		return out
+	var level := int(buildings[id]["level"])
+	var seen := {id: true}
+	var queue: Array[int] = [id]
+	while not queue.is_empty():
+		var at: int = queue.pop_back()
+		out.append(at)
+		var c := Vector2i(buildings[at]["x"], buildings[at]["y"])
+		for step: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+			var nb: int = _occupied.get(c + step, -1)
+			if nb >= 0 and not seen.has(nb) and buildings.has(nb) and buildings[nb]["type"] in ["wall", "gate"] and int(buildings[nb]["level"]) == level:
+				seen[nb] = true
+				queue.append(nb)
+	return out
+
+
+func fence_cost(id: int) -> Dictionary:
+	var total := {}
+	for i in fence_group(id):
+		var cost := Defs.cost(buildings[i]["type"], buildings[i]["level"])
+		for k: String in cost:
+			total[k] = int(total.get(k, 0)) + int(cost[k])
+	return total
+
+
+## 이어진 벽과 문을 한 단계 올린다 (철판을 덧대고, 그다음 철조망을 두른다)
+func upgrade_fence(id: int) -> bool:
+	var group := fence_group(id)
+	if group.is_empty() or int(buildings[id]["level"]) >= Defs.max_level(buildings[id]["type"]):
+		return false
+	var cost := fence_cost(id)
+	if not can_afford(cost):
+		return false
+	_pay(cost)
+	for i in group:
+		buildings[i]["level"] = int(buildings[i]["level"]) + 1
+	_after_action()
+	notice.emit("벽 %d칸: %s." % [group.size(), Defs.FENCE_STAGES[int(buildings[id]["level"])]])
+	return true
+
+
 func upgrade(id: int) -> bool:
 	if not buildings.has(id):
 		return false

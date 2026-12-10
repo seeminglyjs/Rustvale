@@ -706,13 +706,16 @@ def build_fishing_spot():
 
 def build_wall():
     """벽 조각과 출입문(1칸): 블렌더 렌더. 모두 같은 틀(48x56, 아래 가운데가 칸의 아래 꼭짓점)로 잘라 게임이 겹쳐 그린다."""
-    for name in ("wall_post", "wall_xp", "wall_xn", "wall_yp", "wall_yn", "gate_x", "gate_y"):
-        cut = from_render(name, colors=12, contrast=1.25, sharpen=80)
-        save(outline_alpha(cut.crop((8, 8, 56, 64))), name)
-    icon, _ = canvas(48, 56)                                   # 건설 메뉴용: 양쪽으로 이어진 벽 한 칸
-    for name in ("wall_xn", "wall_post", "wall_xp"):
-        icon.alpha_composite(Image.open(os.path.join(OUT, name + ".png")).convert("RGBA"))
-    save(icon, "wall")
+    for stage in (1, 2, 3):                                        # 1 널과 함석, 2 철판 덧댐, 3 철조망
+        wall = "wall" if stage == 1 else "wall_%d" % stage
+        gate = "gate" if stage == 1 else "gate_%d" % stage
+        for name in [wall + "_" + k for k in ("post", "xp", "xn", "yp", "yn")] + [gate + "_x", gate + "_y"]:
+            cut = from_render(name, colors=12 if stage == 1 else 16, contrast=1.25, sharpen=80)
+            save(outline_alpha(cut.crop((8, 8, 56, 64))), name)
+        icon, _ = canvas(48, 56)                                   # 건설 메뉴·선택 틀용: 양쪽으로 이어진 벽 한 칸
+        for k in ("xn", "post", "xp"):
+            icon.alpha_composite(Image.open(os.path.join(OUT, wall + "_" + k + ".png")).convert("RGBA"))
+        save(icon, wall)
 
 
 def build_bridge():
