@@ -29,7 +29,7 @@ class Grid:
         self.px = set()
 
     def dot(self, x, y):
-        if 0 <= x < W and 0 <= y < H:
+        if 0 <= x < W and 0 <= y <= H:   # 맨 아랫줄(H)은 받침이 한 줄 내려갈 때만 쓴다
             self.px.add((x, y))
 
     def hbar(self, x0, x1, y):
@@ -52,6 +52,13 @@ class Grid:
         self.hbar(x0 + cut, x1 - cut, y1)
         self.vbar(x0, y0 + cut, y1 - cut)
         self.vbar(x1, y0 + cut, y1 - cut)
+
+
+def legs(g, xm, top, x0, x1, y1):
+    """ㅅㅈㅊ 의 두 다리. 낮고 넓은 칸에서는 끝까지 벌리지 않는다 (납작한 지붕처럼 보이지 않게)."""
+    reach = max(y1 - top, 1) + 1
+    g.line(xm, top, max(x0, xm - reach), y1)
+    g.line(xm, top, min(x1, xm + reach), y1)
 
 
 def cons(g, c, x0, y0, x1, y1):
@@ -78,16 +85,16 @@ def cons(g, c, x0, y0, x1, y1):
     elif c == "ㅂ":
         g.vbar(x0, y0, y1); g.vbar(x1, y0, y1); g.hbar(x0, x1, ym); g.hbar(x0, x1, y1)
     elif c == "ㅅ":
-        g.line(xm, y0, x0, y1); g.line(xm, y0, x1, y1)
+        legs(g, xm, y0, x0, x1, y1)
     elif c == "ㅇ":
         g.ring(x0, y0, x1, y1)
     elif c == "ㅈ":
-        g.hbar(x0, x1, y0); g.line(xm, y0, x0, y1); g.line(xm, y0 + 1, x1, y1)
+        g.hbar(x0, x1, y0); legs(g, xm, y0 + 1, x0, x1, y1)
     elif c == "ㅊ":
         g.hbar(xm - 1, xm + 1 if x1 - x0 >= 4 else xm, y0)
         g.hbar(x0, x1, y0 + 2 if y1 - y0 >= 5 else y0 + 1)
         top = y0 + 2 if y1 - y0 >= 5 else y0 + 1
-        g.line(xm, top, x0, y1); g.line(xm, top + 1, x1, y1)
+        legs(g, xm, top + 1, x0, x1, y1)
     elif c == "ㅋ":
         g.hbar(x0, x1, y0); g.vbar(x1, y0, y1); g.hbar(x0, x1, ym)
     elif c == "ㅌ":
@@ -150,31 +157,44 @@ MIXED = {"ㅘ": ("ㅗ", "ㅏ"), "ㅙ": ("ㅗ", "ㅐ"), "ㅚ": ("ㅗ", "ㅣ"), "�
 
 
 def syllable(cho, jung, jong):
+    """받침은 초성보다 작게(폭 7~8, 높이 4) 그린다. 가로 획이 셋인 받침(ㄹㅌㅊㅎ)만 높이 5를 줘서 획 사이가 비게 한다."""
     g = Grid()
     has = jong != ""
+    tall = any(c in "ㄹㅌㅊㅎ" for c in jong)
+    # ㅜㅠ·겹모음 아래의 높은 받침(률, 출, 월)은 위를 누르지 않고 받침을 한 줄 내려 그린다 (초성이 뭉개지지 않게)
+    low = tall and (jung in MIXED or jung in "ㅜㅠ")
+    jy = 9 if low or not tall else 8               # 받침 첫 줄
+    je = 13 if low else 12                         # 받침 끝 줄
+    if low:
+        tall = False
     if jung in MIXED:
         h, v = MIXED[jung]
         wide = v in "ㅐㅔ"
         vx0 = 7 if wide else 8
         if has:
-            cons(g, cho, 0, 0, vx0 - 3 if wide else 5, 4)
-            vowel_h(g, h, 0, 5, vx0 - 2, 6 if h != "ㅜ" else 7, 1, 1)
-            vowel_v(g, v, vx0, 0, 10, 6 if h != "ㅜ" else 7)
-            cons(g, jong, 1, 8 if h != "ㅜ" else 9, 10, 12)
+            cons(g, cho, 0, 0, vx0 - 3 if wide else 5, 3 if tall else 4)
+            top = 4 if tall else 5
+            vowel_h(g, h, 0, top, vx0 - 2, top + 1, 1, 1)
+            vowel_v(g, v, vx0, 0, 10, jy - 2)
+            cons(g, jong, 2, jy, 9, je)
         else:
             cons(g, cho, 0, 0, vx0 - 3 if wide else 5, 6)
             vowel_h(g, h, 0, 8, vx0 - 2, 10 if h != "ㅜ" else 11, 2, 2)
             vowel_v(g, v, vx0, 0, 10, 12)
     elif jung in "ㅗㅛㅜㅠㅡ":
         if has:
-            cons(g, cho, 1, 0, 9, 4)
-            if jung in "ㅗㅛ":
-                vowel_h(g, jung, 0, 5, 10, 6, 1)
-            elif jung == "ㅡ":
-                g.hbar(0, 10, 6)
+            if jung in "ㅜㅠ":
+                cons(g, cho, 1, 0, 9, 3 if tall else 4)
+                bar = 5 if tall else 6
+                vowel_h(g, jung, 0, bar, 10, bar + 1, down_room=1)
             else:
-                vowel_h(g, jung, 0, 6, 10, 7, down_room=1)
-            cons(g, jong, 1, 8 if jung in "ㅗㅛㅡ" else 9, 9, 12)
+                cons(g, cho, 1, 0, 9, 4)
+                bar = 6 if tall else 7
+                if jung == "ㅡ":
+                    g.hbar(0, 10, bar)
+                else:
+                    vowel_h(g, jung, 0, bar - 1, 10, bar, 1)
+            cons(g, jong, 2, jy, 8, je)
         else:
             cons(g, cho, 1, 0, 9, 6)
             if jung in "ㅗㅛ":
@@ -186,14 +206,13 @@ def syllable(cho, jung, jong):
     else:
         wide = jung in "ㅐㅒㅔㅖ"
         cx1 = 4 if wide else 5
-        vx0 = 7
         if has:
             cons(g, cho, 0, 0, cx1, 6)
-            vowel_v(g, jung, vx0, 0, 10, 6)
-            cons(g, jong, 1, 8, 10, 12)
+            vowel_v(g, jung, 7, 0, 10, jy - 2)
+            cons(g, jong, 2, jy, 9, je)
         else:
             cons(g, cho, 0, 1, cx1, 11)
-            vowel_v(g, jung, vx0, 0, 10, 12)
+            vowel_v(g, jung, 7, 0, 10, 12)
     return g.px
 
 
@@ -288,11 +307,15 @@ def main():
     sheet.save(os.path.join(OUT, "rustvale.png"))
     open(os.path.join(OUT, "rustvale.fnt"), "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
     print("glyphs %d, sheet %s" % (len(glyphs), sheet.size))
+    # 글자 자리(.fnt)는 그대로고 그림(.png)만 바뀌면 고도가 다시 가져오지 않는다. 가져온 것을 지워 다시 가져오게 한다.
+    import glob
+    for old in glob.glob(os.path.join(ROOT, ".godot", "imported", "rustvale.fnt-*")):
+        os.remove(old)
 
     # 미리 보기: 게임에 나오는 글 몇 줄
     sample = ["러스트베일 Rustvale 0123456789", "식량 19 -5.4 · 물 20 +8.0 · 고철 35 +3.0", "생존자 3/4 · 1일차 06시 · 비",
               "민수(남) · 함께한 지 0일 — 나무꾼 숙련 1단계", "앓아누워 쉬는 중 (일 능률 90%)", "다리를 고쳤습니다. 원정이 15% 빨라집니다.",
-              "빗물 수집기, 텃밭, 낚시터, 약초밭, 고철 작업장", "훑 뷁 꿿 쌃 뙤 괜찮 않 없 읽 삶 넓 값 앉 닭 흙", "The quick brown fox jumps over the lazy dog!?"]
+              "빗물 수집기, 텃밭, 낚시터, 약초밭, 고철 작업장", "물 불 술 를 률 출발 월 훑 뷁 괜찮 않 없 읽 삶 넓 값 앉 닭 흙 솥 꽃 좋", "The quick brown fox jumps over the lazy dog!?"]
     table = {code: (w, px, adv) for code, w, px, adv in glyphs}
     im = Image.new("RGB", (420, len(sample) * LINE + 8), (30, 26, 24))
     for row, text in enumerate(sample):
