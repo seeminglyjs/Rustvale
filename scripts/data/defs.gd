@@ -115,6 +115,8 @@ const WORKER_BONUS_PER_LEVEL := 0.1
 const CHOP_SECONDS := 60.0
 const WOOD_PER_TREE := 3
 const WOOD_PER_LEVEL := 1
+## 새로 온 사람이 나무꾼을 맡는 기준: 마을 사람 이만큼에 나무꾼 한 명 (모자랄 때만. 직업은 언제든 바꿀 수 있다)
+const PEOPLE_PER_LUMBERJACK := 5
 ## 잔해 더미 하나를 깨는 데 걸리는 시간(초)과 얻는 고철
 const MINE_SECONDS := 60.0
 const SCRAP_PER_ROCK := 8
