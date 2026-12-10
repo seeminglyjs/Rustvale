@@ -263,11 +263,36 @@ static func pond_depth(pond: Dictionary, p: Vector2) -> float:
 	return edge - d.length()
 
 
-## 칸 좌표 p 에서 가장 깊은 연못 깊이 (물이 아니면 음수)
+## 강은 처음 마을의 오른쪽 숲을 위에서 아래로 굽이쳐 흐른다. 마을 등급이 2가 되면 땅에 들어온다.
+## RIVER_U 는 강 한가운데의 x - y, RIVER_HALF 는 강 폭의 절반(칸).
+const RIVER_U := 22.0
+const RIVER_HALF := 1.25
+## 강이 땅에 들어오면 물 긷는 속도가 이만큼 빨라진다 (흐르는 물이라 고르고 뜨기 쉽다).
+const RIVER_FETCH := 1.5
+
+
+## 세로 위치 v(= x + y)에서 강 한가운데의 x - y
+static func river_center(v: float) -> float:
+	return RIVER_U + 2.4 * sin(v * 0.16 + 1.3) + 0.8 * sin(v * 0.41 + 4.0)
+
+
+## 강 안쪽으로 얼마나 들어왔는지(칸 단위). 0보다 크면 물.
+static func river_depth(p: Vector2) -> float:
+	var v := p.x + p.y
+	var half := RIVER_HALF * (1.0 + 0.2 * sin(v * 0.29 + 2.0))
+	return half - absf(p.x - p.y - river_center(v)) / 1.4142
+
+
+## 그 칸이 강인지 (연못은 아님)
+static func is_river(cell: Vector2i) -> bool:
+	return river_depth(Vector2(cell) + Vector2(0.5, 0.5)) > 0.15
+
+
+## 칸 좌표 p 에서 가장 깊은 물(연못이나 강) 깊이 (물이 아니면 음수)
 static func water_depth(p: Vector2) -> float:
 	var gx := floori(p.x / POND_GRID)
 	var gy := floori(p.y / POND_GRID)
-	var best := -99.0
+	var best := river_depth(p)
 	for ax in range(gx - 1, gx + 2):
 		for ay in range(gy - 1, gy + 2):
 			var pond := pond_at(Vector2i(ax, ay))
@@ -276,7 +301,7 @@ static func water_depth(p: Vector2) -> float:
 	return best
 
 
-## 그 칸이 물(연못)인지: 칸 가운데가 물에 잠겼는지로 정한다. 물 위에는 아무것도 지을 수 없다.
+## 그 칸이 물(연못이나 강)인지: 칸 가운데가 물에 잠겼는지로 정한다. 물 위에는 아무것도 지을 수 없다.
 static func is_water(cell: Vector2i) -> bool:
 	if not _water_cache.has(cell):
 		_water_cache[cell] = water_depth(Vector2(cell) + Vector2(0.5, 0.5)) > 0.15

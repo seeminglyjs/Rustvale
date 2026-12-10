@@ -77,6 +77,7 @@ var gather_targets := {"tree": -1, "rock": -1}
 var _haul := 1.0
 var _pond_checked_level := -1
 var _pond_on_land := false
+var _river_on_land := false
 
 var _next_id := 1
 var _occupied: Dictionary = {}  # Vector2i → 건물 id
@@ -367,6 +368,8 @@ func activity_of(s: Dictionary) -> String:
 		return Defs.building_name(type)
 	if stock_days("water") >= STOCK_DAYS:
 		return "물자 나르기 (물은 넉넉함)"
+	if land_has_river():
+		return "강에서 물 긷기, 물자 나르기"
 	return "연못에서 물 긷기, 물자 나르기" if _land_has_pond() else "숲 속 연못에서 물 긷기 (멀어서 느림), 물자 나르기"
 
 
@@ -402,6 +405,8 @@ func _nearest_of(type: String) -> int:
 
 ## 건물 일이 없는 일꾼 한 사람이 초당 긷는 물. 마을 땅에 연못이 없으면 숲 속 연못까지 다녀오느라 느리다.
 func _fetch_rate() -> float:
+	if land_has_river():
+		return Defs.FETCH_WATER * Defs.RIVER_FETCH
 	return Defs.FETCH_WATER * (1.0 if _land_has_pond() else Defs.EDGE_SPEED)
 
 
@@ -440,13 +445,21 @@ func _land_has_pond() -> bool:
 	if level != _pond_checked_level:
 		_pond_checked_level = level
 		_pond_on_land = false
+		_river_on_land = false
 		var half := Defs.land_half_width(level)
 		var rows := Defs.land_rows(level)
 		for v in range(rows.x, rows.y):
 			for u in range(-half, half + 1):
 				if posmod(u + v, 2) == 0 and Defs.is_water(Vector2i((u + v) / 2, (v - u) / 2)):
 					_pond_on_land = true
+					if Defs.is_river(Vector2i((u + v) / 2, (v - u) / 2)):
+						_river_on_land = true
 	return _pond_on_land
+
+
+## 마을 땅에 강이 흐르는지
+func land_has_river() -> bool:
+	return _land_has_pond() and _river_on_land
 
 
 ## 일한 만큼 경험치를 쌓고, 나무꾼과 광부가 다 베거나 깬 것을 땅에서 치운다.
@@ -1265,6 +1278,8 @@ func load_game() -> bool:
 			var id := int(p["id"])
 			if not Defs.BUILDINGS.has(String(p["type"])):
 				continue
+			if String(p["type"]) in ["tree", "rock"] and Defs.is_water(Vector2i(int(p["x"]), int(p["y"]))):
+				continue  # 강이 생기기 전 저장 파일: 강 자리에 서 있던 나무와 바위는 치운다
 			buildings[id] = {"type": String(p["type"]), "level": int(p["level"]), "x": int(p["x"]), "y": int(p["y"])}
 			_next_id = maxi(_next_id, id + 1)
 		_next_id = maxi(_next_id, int(data.get("next_id", 1)))
