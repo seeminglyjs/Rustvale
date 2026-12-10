@@ -664,7 +664,7 @@ func demolish(id: int) -> bool:
 	var type: String = buildings[id]["type"]
 	if Defs.BUILDINGS[type].get("permanent", false):
 		return false
-	var gain := Defs.salvage(type)
+	var gain := Defs.salvage_at(type, int(buildings[id]["level"]))
 	for k: String in gain:
 		res[k] = float(res[k]) + float(gain[k])
 	buildings.erase(id)

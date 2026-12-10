@@ -849,6 +849,20 @@ static func storage(type: String, level: int) -> Dictionary:
 	return out
 
 
+## 레벨까지 쳐서 치울 때 얻는 자원. 벽과 출입문은 단계를 올리는 데 든 것도 절반 돌려받는다 (다른 건물은 건설 비용의 절반만).
+static func salvage_at(type: String, level: int) -> Dictionary:
+	if type != "wall" and type != "gate":
+		return salvage(type)
+	var out := {}
+	for l in maxi(level, 1):
+		var c := cost(type, l)
+		for res: String in c:
+			out[res] = float(out.get(res, 0.0)) + float(c[res]) * 0.5
+	for res: String in out:
+		out[res] = floori(out[res])
+	return out
+
+
 static func max_level(type: String) -> int:
 	return int(BUILDINGS[type].get("max_level", 0))
 
