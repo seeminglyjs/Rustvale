@@ -68,6 +68,8 @@ const COL_OUTLINE := Color(0.08, 0.06, 0.05)
 var _textures := {}
 var _hovered := -1
 var _time := 0.0
+var _falls: Array[Dictionary] = []   # 쓰러지는 나무 {tex, at, base, start, dir}
+var _dust: Array[Dictionary] = []    # 나무가 쓰러진 자리의 흙먼지 {pos, start}
 var _hit_time := {}                  # 건물 id → 마지막으로 연장에 맞은 때
 var _work_on := {}                   # 건물 id → { left: 일하는 사람이 왼쪽에 섰는지, p: 얼마나 베었는지(0~1) }
 const HIT_SHAKE := 0.22
@@ -841,6 +843,7 @@ func _draw_main() -> void:
 	while e < _wild_edge.size():
 		_main.draw_texture(_wild_edge[e]["tex"], _wild_edge[e]["pos"], _wild_edge[e]["mod"])
 		e += 1
+	_draw_falls()
 	_draw_fx()
 
 	if _place_type != "":
@@ -1167,8 +1170,55 @@ func _watch_gather_targets() -> void:
 		var id := int(GameState.gather_targets.get(kind, -1))
 		var seen: Dictionary = _gather_seen.get(kind, {})
 		if not seen.is_empty() and seen["id"] != id and not GameState.buildings.has(seen["id"]):
-			_spawn_fx("fx_poof", seen["pos"] + Vector2(0, 2))
-		_gather_seen[kind] = {"id": id, "pos": _gather_point(id)} if id >= 0 else {}
+			if kind == "tree" and seen.has("tex"):
+				# 다 벤 나무: 도끼질한 반대쪽으로 기울어 쓰러진다 (먼지는 땅에 닿을 때)
+				_falls.append({"tex": seen["tex"], "at": seen["at"], "base": seen["pos"], "start": _time, "dir": 1.0 if seen["left"] else -1.0})
+			else:
+				_spawn_fx("fx_poof", seen["pos"] + Vector2(0, 2))
+		if id >= 0:
+			var b: Dictionary = GameState.buildings[id]
+			_gather_seen[kind] = {"id": id, "pos": _gather_point(id), "tex": _building_tex(b), "at": _sprite_rect(b).position,
+					"left": bool(_work_on.get(id, {}).get("left", true))}
+		else:
+			_gather_seen[kind] = {}
+
+
+const FALL_SECONDS := 0.85
+
+
+## 쓰러지는 나무들: 밑동을 축으로 점점 빨리 기울다가 땅에 닿으며 흐려지고, 닿은 자리에 먼지와 잎이 인다.
+func _draw_falls() -> void:
+	var keep: Array[Dictionary] = []
+	for f in _falls:
+		var t := (_time - float(f["start"])) / FALL_SECONDS
+		var base: Vector2 = f["base"]
+		var tex: Texture2D = f["tex"]
+		var dir: float = f["dir"]
+		if t >= 1.0:
+			# 땅에 닿은 자리: 펑 터지는 먼지 대신 줄기를 따라 낮게 이는 흙먼지와 흩어지는 잎·부스러기
+			for k in 3:
+				var landed := base + Vector2(dir * tex.get_height() * (0.2 + 0.22 * k), 0)
+				_spawn_fx("fx_chips", landed + Vector2(0, -2), (k % 2 == 0) == (dir < 0.0))
+				_dust.append({"pos": landed + Vector2(0, 1), "start": _time + k * 0.05})
+			continue
+		keep.append(f)
+		var angle := dir * deg_to_rad(86.0) * t * t          # 처음엔 천천히, 갈수록 빨리
+		_main.draw_set_transform(base, angle, Vector2.ONE)
+		_main.draw_texture(tex, Vector2(f["at"]) - base, Color(1, 1, 1, 1.0 - smoothstep(0.8, 1.0, t)))
+		_main.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_falls = keep
+	var live: Array[Dictionary] = []
+	for d in _dust:   # 낮게 퍼지다 사라지는 흙먼지
+		var t := (_time - float(d["start"])) / 0.7
+		if t >= 1.0:
+			continue
+		live.append(d)
+		if t < 0.0:
+			continue
+		for side: float in [-1.0, 1.0]:
+			var at: Vector2 = d["pos"] + Vector2(side * (2.0 + t * 7.0), -t * 3.0)
+			_main.draw_circle(at.round(), 1.5 + t * 2.0, Color(0.62, 0.56, 0.46, 0.34 * (1.0 - t)))
+	_dust = live
 
 
 func _spawn_fx(fx_name: String, pos: Vector2, flip := false) -> void:
