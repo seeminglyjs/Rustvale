@@ -1397,8 +1397,8 @@ func _survivor_spots() -> Array[Dictionary]:
 			var along := (k + 0.8) * 11.0
 			pos = base + Vector2(-along, -along * 0.5 + 5.0) - dir * swing * minf(7.0, n * 3.0)
 			dir = -dir
-			# 멈추면 건물 쪽(오른쪽)을 보고 일한다
-			spot["face"] = _face_of(dir * cos(t)) if moving else FACE_RIGHT
+			# 멈추면 건물 쪽을 보고 일한다: 사람에 따라 옆모습(오른쪽)이거나 등을 보인다
+			spot["face"] = _face_of(dir * cos(t)) if moving else (FACE_BACK if (hs + k) % 2 == 1 else FACE_RIGHT)
 			spot["anim"] = "walk" if moving else "work"
 		spot["pos"] = pos
 		out.append(spot)
