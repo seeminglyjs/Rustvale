@@ -665,14 +665,12 @@ func _open_building_panel(id: int) -> void:
 		box.add_child(_panel_button("옮기기", func() -> void:
 			_village.begin_placement(GameState.buildings[_panel_building]["type"], _panel_building)))
 	if id != 0 and not def.get("permanent", false):
-		var gain := Defs.salvage(type)
-		var text: String = def.get("remove_label", "철거")
-		if not gain.is_empty():
-			text += "  (+%s)" % Defs.format_cost(gain)
-		box.add_child(_panel_button(text, func() -> void:
+		var down := _panel_button("", func() -> void:
 			var target := _panel_building
 			_close_panel()
-			GameState.demolish(target)))
+			GameState.demolish(target))
+		box.add_child(down)
+		_panel_refs["demolish"] = down
 	_refresh_panel()
 
 
@@ -783,6 +781,13 @@ func _refresh_building_panel() -> void:
 	info.text = _kr("\n".join(lines))
 	info.visible = not lines.is_empty()
 
+	if _panel_refs.has("demolish"):
+		# 돌려받는 양은 레벨에 따라 달라질 수 있다 (벽·출입문): 볼 때마다 다시 적는다
+		var gain := Defs.salvage_at(type, level)
+		var down_text: String = def.get("remove_label", "철거")
+		if not gain.is_empty():
+			down_text += "  (+%s)" % Defs.format_cost(gain)
+		(_panel_refs["demolish"] as Button).text = down_text
 	var repairs: Dictionary = _panel_refs.get("repairs", {})
 	for rb: Button in repairs:
 		rb.disabled = not gs.can_afford(repairs[rb]["cost"])
