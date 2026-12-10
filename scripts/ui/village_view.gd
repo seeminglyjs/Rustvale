@@ -832,6 +832,10 @@ func _draw_main() -> void:
 		items.append({"y": _building_base(b).y - n * HALF_H, "id": id})
 	for s: Dictionary in _survivor_spots():
 		items.append({"y": s["pos"].y + float(s.get("sort", 0.0)), "survivor": s})
+	# 쓰러지는 나무와 밑동도 서 있던 자리의 순서대로 그린다 (앞에 있는 건물·사람에게 가려진다)
+	_falls = _falls.filter(func(f: Dictionary) -> bool: return _time - float(f["start"]) < FALL_SECONDS + STUMP_STAY + STUMP_FADE)
+	for f in _falls:
+		items.append({"y": float(f["base"].y) - 0.01, "fall": f})
 	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["y"] < b["y"])
 	var e := 0
 	for it in items:
@@ -840,12 +844,14 @@ func _draw_main() -> void:
 			e += 1
 		if it.has("id"):
 			_draw_building(it["id"])
+		elif it.has("fall"):
+			_draw_fall(it["fall"])
 		else:
 			_draw_survivor(it["survivor"])
 	while e < _wild_edge.size():
 		_main.draw_texture(_wild_edge[e]["tex"], _wild_edge[e]["pos"], _wild_edge[e]["mod"])
 		e += 1
-	_draw_falls()
+	_draw_dust()
 	_draw_fx()
 
 	if _place_type != "":
@@ -1193,13 +1199,9 @@ const STUMP_FADE := 3.0       # 그 뒤 흐려지며 사라지는 시간
 
 ## 쓰러지는 나무들: 밑동은 제자리에 남고, 잘린 자리 위쪽만 그 자리를 축으로 점점 빨리 기울어 넘어간다.
 ## 넘어간 윗부분은 땅에 닿으며 흐려지고 낮은 흙먼지와 잎·부스러기가 인다. 밑동은 한동안 남았다가 흐려지며 사라진다.
-func _draw_falls() -> void:
-	var keep: Array[Dictionary] = []
-	for f in _falls:
+func _draw_fall(f: Dictionary) -> void:
+	if true:
 		var age := _time - float(f["start"])
-		if age >= FALL_SECONDS + STUMP_STAY + STUMP_FADE:
-			continue
-		keep.append(f)
 		var tex: Texture2D = f["tex"]
 		var at: Vector2 = f["at"]
 		var dir: float = f["dir"]
@@ -1220,24 +1222,28 @@ func _draw_falls() -> void:
 					var landed := cut + Vector2(dir * top_h * (0.3 + 0.25 * k), float(STUMP_ROWS) - 3.0)
 					_spawn_fx("fx_chips", landed + Vector2(0, -2), (k % 2 == 0) == (dir < 0.0))
 					_dust.append({"pos": landed + Vector2(0, 1), "start": _time + k * 0.05})
-			continue
+			return
 		var angle := dir * deg_to_rad(84.0) * t * t          # 처음엔 천천히, 갈수록 빨리
 		_main.draw_set_transform(cut, angle, Vector2.ONE)
 		_main.draw_texture_rect_region(tex, Rect2(Vector2(-w * 0.5, -top_h), Vector2(w, top_h)), Rect2(0, 0, w, top_h),
 				Color(1, 1, 1, 1.0 - smoothstep(0.8, 1.0, t)))
 		_main.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	_falls = keep
+
+
+## 나무가 땅에 닿은 자리에서 낮게 퍼지다 사라지는 흙먼지
+func _draw_dust() -> void:
 	var live: Array[Dictionary] = []
 	for d in _dust:   # 낮게 퍼지다 사라지는 흙먼지
-		var t := (_time - float(d["start"])) / 0.7
+		var t := (_time - float(d["start"])) / 0.9
 		if t >= 1.0:
 			continue
 		live.append(d)
 		if t < 0.0:
 			continue
 		for side: float in [-1.0, 1.0]:
-			var at: Vector2 = d["pos"] + Vector2(side * (2.0 + t * 7.0), -t * 3.0)
-			_main.draw_circle(at.round(), 1.5 + t * 2.0, Color(0.62, 0.56, 0.46, 0.34 * (1.0 - t)))
+			var at: Vector2 = d["pos"] + Vector2(side * (2.0 + t * 9.0), -t * 4.0)
+			_main.draw_circle(at.round(), 2.0 + t * 3.0, Color(0.70, 0.63, 0.50, 0.6 * (1.0 - t)))
+			_main.draw_circle((at + Vector2(-side * 2.0, 1.0)).round(), 1.5 + t * 2.0, Color(0.56, 0.50, 0.40, 0.5 * (1.0 - t)))
 	_dust = live
 
 
