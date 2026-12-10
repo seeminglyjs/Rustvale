@@ -310,25 +310,52 @@ def boulder(variant):
     render("rock_%d" % variant, n=1, ortho=2.15)   # 칸에 꽉 차게 조금 크게
 
 
-def woodpile():
-    """장작 패는 곳(2x2 칸): 말뚝 사이에 쌓은 통나무, 도끼 꽂힌 그루터기, 쪼갠 장작."""
+def staged(name, stage):
+    """단계가 있는 건물의 렌더 이름: 1단계는 이름 그대로, 그 뒤는 <이름>_2, <이름>_3."""
+    return name if stage == 1 else "%s_%d" % (name, stage)
+
+
+def woodpile(stage=1):
+    """장작 패는 곳(2x2 칸): 말뚝 사이에 쌓은 통나무, 도끼 꽂힌 그루터기, 쪼갠 장작.
+    2단계: 더미 위에 함석 지붕을 얹고 쪼갠 장작을 따로 쌓는다. 3단계: 널벽을 두른 장작 헛간, 더미가 높아지고 톱질 모탕이 생긴다."""
     reset()
     r = 0.085
     lying = math.radians(90)
-    for row in range(4):                                    # 통나무 더미: 길이 방향이 Y, 자른 단면이 화면 왼쪽 아래를 본다
+    rows = 4 if stage < 3 else 5
+    for row in range(rows):                                 # 통나무 더미: 길이 방향이 Y, 자른 단면이 화면 왼쪽 아래를 본다
         for col in range(5 - row % 2):
             x = -0.15 + (col - 2 + (row % 2) * 0.5) * r * 2.05
             z = r + row * r * 1.78
             cyl((x, 0.12 + ((row * 7 + col * 3) % 5 - 2) * 0.015, z), r, 0.92, "bark", rot=(lying, 0, 0), verts=10, cap="cut")
-    for x in (-0.64, 0.34):                                 # 받침 말뚝
+    post_h = 0.72 if stage == 1 else (0.98 if stage == 2 else 1.04)
+    for x in (-0.64, 0.34):                                 # 받침 말뚝 (2단계부터는 지붕 기둥)
         for y in (-0.20, 0.44):
-            box((x, y, 0.36), (0.06, 0.06, 0.72), "wood")
+            box((x, y, post_h / 2), (0.06, 0.06, post_h), "wood")
+    if stage >= 2:                                          # 함석 지붕: 앞(-y)으로 기운다
+        roof = "rust" if stage == 2 else "tile"
+        box((-0.15, 0.12, post_h + 0.03), (1.22, 1.06, 0.035), roof, rot=(0.16, 0, 0))
+        for n in range(6):
+            box((-0.70 + n * 0.22, 0.12, post_h + 0.055), (0.025, 1.06, 0.02), "iron" if stage == 2 else "rust", rot=(0.16, 0, 0))
+        for n in range(4):                                  # 따로 쌓은 쪼갠 장작
+            for k in range(3 - n % 2):
+                cyl((0.62 + k * 0.11 + (n % 2) * 0.055, 0.50, 0.05 + n * 0.085), 0.05, 0.40, "cut", rot=(lying, 0, 0), verts=5, cap="cut")
+    if stage >= 3:                                          # 널벽 (뒤 두 면)
+        for n in range(8):
+            box((-0.70, -0.24 + n * 0.10, 0.46), (0.03, 0.09, 0.92), "oldwood" if n % 3 else "wood")
+        for n in range(10):
+            box((-0.64 + n * 0.11, 0.50, 0.46), (0.10, 0.03, 0.92), "wood" if n % 3 else "oldwood")
+        for x in (0.30, 0.74):                              # 톱질 모탕과 올려 둔 통나무
+            box((x, -0.10, 0.17), (0.04, 0.30, 0.04), "wood", rot=(0.9, 0, 0))
+            box((x, -0.10, 0.17), (0.04, 0.30, 0.04), "wood", rot=(-0.9, 0, 0))
+        cyl((0.52, -0.10, 0.30), 0.07, 0.70, "bark", rot=(0, lying, 0), verts=9, cap="cut")
+        box((0.20, 0.30, 0.62), (0.03, 0.03, 0.30), "iron")                                # 기둥에 건 등
+        box((0.20, 0.24, 0.50), (0.07, 0.07, 0.10), "gold")
     cyl((0.62, -0.50, 0.12), 0.19, 0.24, "bark", cap="cut")                               # 그루터기
     box((0.72, -0.44, 0.48), (0.04, 0.04, 0.56), "wood", rot=(0.45, 0.25, 0.3))           # 도끼 자루
     box((0.62, -0.51, 0.29), (0.19, 0.04, 0.12), "steel", rot=(0.45, 0.25, 0.3))          # 도끼날
     for x, y, turn in ((0.10, -0.78, 1.3), (0.90, -0.12, 0.9)):
         cyl((x, y, 0.05), 0.05, 0.32, "cut", rot=(0, lying, turn), verts=5, cap="cut")     # 쪼갠 장작
-    render("woodpile", ortho=2.36)
+    render(staged("woodpile", stage), ortho=2.36)
 
 
 def stove(lit):
@@ -444,9 +471,10 @@ def bridge(fixed):
     render("bridge_fixed" if fixed else "bridge_broken", ortho=2.8284 * 1.5, look_z=0.30, res=768)
 
 
-def herb_garden():
+def herb_garden(stage=1):
     """약초밭(2x2 칸): 판자를 두른 두둑 세 줄에 약초가 포기포기 자라고, 뒤쪽 말림대에 약초 다발이 걸려 있다.
-    가운데 줄은 잿빛 잎에 연보라 꽃이 피는 약초라 텃밭(곡식·채소)과 한눈에 구별된다."""
+    가운데 줄은 잿빛 잎에 연보라 꽃이 피는 약초라 텃밭(곡식·채소)과 한눈에 구별된다.
+    2단계: 말림대에 지붕을 얹고 다발이 늘고, 앞줄에 화분이 놓인다. 3단계: 기와 지붕, 약병을 올린 작업대와 유리 온상."""
     reset()
     box((0, 0, 0.09), (1.70, 1.70, 0.18), "wood")                       # 판자 테두리
     box((0, 0, 0.11), (1.50, 1.50, 0.18), "soil")                       # 흙
@@ -454,28 +482,51 @@ def herb_garden():
         y = 0.46 - row * 0.46
         box((0, y, 0.215), (1.40, 0.24, 0.04), "soil")                  # 두둑
         for col in range(4):
+            if stage >= 3 and row == 2 and col == 0:
+                continue                                                # 작업대 자리
             x = -0.51 + col * 0.34 + ((row * 3 + col) % 3 - 1) * 0.02
             kind = "sage" if row == 1 else "herb"
-            tall = 0.10 + ((row * 5 + col * 7) % 3) * 0.02
+            tall = 0.10 + ((row * 5 + col * 7) % 3) * 0.02 + (stage - 1) * 0.015
             for k, (dx, dy, size) in enumerate(((0, 0, 1.0), (0.07, 0.04, 0.7), (-0.07, -0.03, 0.75))):   # 잎 뭉치 셋이 한 포기
                 rock((x + dx, y + dy, 0.22 + tall * size), (0.075 * size + 0.02, 0.075 * size + 0.02, tall * size),
                      row * 10 + col + k * 100, sub=2, rough=0.35, mat=kind)
-            if kind == "sage":                                          # 연보라 꽃대
-                box((x, y, 0.22 + tall * 2 + 0.09), (0.09, 0.09, 0.14), "bloom")
-                box((x + 0.11, y - 0.07, 0.22 + tall * 2 + 0.03), (0.07, 0.07, 0.10), "bloom")
+            if kind == "sage" or (stage >= 2 and row == 0 and col % 2 == 0):   # 연보라 꽃대 (2단계부터는 뒷줄에도 핀다)
+                box((x, y, 0.22 + tall * 2 + 0.09), (0.09, 0.09, 0.14), "bloom" if kind == "sage" else "gold")
+                box((x + 0.11, y - 0.07, 0.22 + tall * 2 + 0.03), (0.07, 0.07, 0.10), "bloom" if kind == "sage" else "gold")
+    top = 0.94 if stage == 1 else 0.98
     for x in (-0.78, 0.78):                                             # 말림대 기둥
-        box((x, 0.80, 0.47), (0.07, 0.07, 0.94), "bark")
+        box((x, 0.80, top / 2), (0.07, 0.07, top), "bark")
     box((0, 0.80, 0.92), (1.70, 0.06, 0.06), "bark")                    # 가로대
-    for i in range(5):                                                  # 거꾸로 매단 약초 다발
-        x = -0.54 + i * 0.27
+    for i in range(5 if stage == 1 else 8):                             # 거꾸로 매단 약초 다발
+        x = (-0.54 + i * 0.27) if stage == 1 else (-0.63 + i * 0.18)
         long = 0.26 + (i * 3 % 4) * 0.03
-        cyl((x, 0.80, 0.89 - long / 2), 0.065, long, "dried" if i % 2 else "herb", verts=7)
-    render("herb_garden", ortho=2.36)
+        cyl((x, 0.80, 0.89 - long / 2), 0.065 if stage == 1 else 0.055, long, ("dried", "herb", "sage")[i % (2 if stage == 1 else 3)], verts=7)
+    if stage >= 2:                                                      # 말림대 지붕
+        box((0, 0.68, top + 0.03), (1.86, 0.42, 0.035), "oldwood" if stage == 2 else "tile", rot=(-0.22, 0, 0))   # 뒤로 기운다
+        for n in range(5):
+            box((-0.80 + n * 0.40, 0.68, top + 0.055), (0.03, 0.42, 0.02), "wood" if stage == 2 else "rust", rot=(-0.22, 0, 0))
+        for n, x in enumerate((-0.74, 0.76)):                           # 화분
+            cyl((x, -0.76, 0.26), 0.075, 0.14, "tile", verts=9, cap="soil")
+            rock((x, -0.76, 0.38), (0.07, 0.07, 0.07), 300 + n, sub=2, rough=0.35, mat="sage" if n else "herb")
+    if stage >= 3:
+        box((-0.55, -0.50, 0.46), (0.44, 0.30, 0.04), "wood")           # 작업대
+        for x in (-0.73, -0.37):
+            for y in (-0.61, -0.39):
+                box((x, y, 0.33), (0.04, 0.04, 0.24), "bark")
+        for n, m in enumerate(("glass", "gold", "glass")):              # 약병
+            cyl((-0.68 + n * 0.12, -0.52, 0.54), 0.035, 0.11, m, verts=8)
+            cyl((-0.68 + n * 0.12, -0.52, 0.605), 0.02, 0.025, "cut", verts=6)
+        cyl((-0.40, -0.46, 0.51), 0.06, 0.06, "pot", verts=9, cap="herb")   # 약절구
+        box((0.52, 0.0, 0.30), (0.50, 0.30, 0.13), "glass")             # 유리 온상 (가운데 줄 오른쪽)
+        box((0.52, 0.0, 0.37), (0.54, 0.34, 0.02), "wood")
+        box((0.52, 0.0, 0.375), (0.44, 0.24, 0.02), "glass")
+    render(staged("herb_garden", stage), ortho=2.36)
 
 
-def nursery():
+def nursery(stage=1):
     """식림지(2x2 칸): 통나무를 두른 밭에 묘목이 줄지어 자라고 버팀대가 서 있다. 한쪽에 물뿌리개와 삽.
-    다 자란 나무는 게임에서 이 위에 따로 세운다."""
+    다 자란 나무는 게임에서 이 위에 따로 세운다.
+    2단계: 묘목이 굵어지고 모두 버팀대를 대며, 울타리와 물통이 생긴다. 3단계: 뒤쪽에 볕가림 시렁, 모종 화분을 올린 선반."""
     reset()
     for a, b in (((-0.85, 0), (0.09, 1.78)), ((0.85, 0), (0.09, 1.78)), ((0, -0.85), (1.78, 0.09)), ((0, 0.85), (1.78, 0.09))):
         box((a[0], a[1], 0.08), (b[0], b[1], 0.16), "bark")              # 통나무 테두리
@@ -485,16 +536,41 @@ def nursery():
         box((0, y, 0.135), (1.50, 0.20, 0.03), "soil")                  # 두둑
         for col in range(5):
             x = -0.60 + col * 0.30 + ((row + col) % 2) * 0.05
-            tall = 0.14 + ((row * 3 + col * 5) % 4) * 0.05              # 키가 제각각인 묘목
-            cyl((x, y, 0.15 + tall / 2), 0.016, tall, "bark", verts=5)
-            rock((x, y, 0.17 + tall), (0.07, 0.07, 0.06 + tall * 0.25), row * 10 + col, sub=2, rough=0.35, mat="herb")
-            if (row + col) % 3 == 0:                                    # 버팀대
+            tall = 0.14 + ((row * 3 + col * 5) % 4) * 0.05 + (stage - 1) * 0.05   # 키가 제각각인 묘목
+            cyl((x, y, 0.15 + tall / 2), 0.016 + (stage - 1) * 0.004, tall, "bark", verts=5)
+            rock((x, y, 0.17 + tall), (0.07 + (stage - 1) * 0.012, 0.07 + (stage - 1) * 0.012, 0.06 + tall * 0.25), row * 10 + col, sub=2, rough=0.35, mat="herb")
+            if (row + col) % 3 == 0 or (stage >= 2 and (row + col) % 2 == 0):   # 버팀대
                 box((x + 0.06, y, 0.15 + tall * 0.6), (0.02, 0.02, tall * 1.3), "cut")
-    cyl((0.70, -0.70, 0.24), 0.10, 0.20, "steel", verts=9, cap="water")  # 물뿌리개
-    box((0.82, -0.62, 0.28), (0.16, 0.03, 0.03), "steel", rot=(0.0, -0.5, 0.6))
-    box((-0.74, -0.70, 0.38), (0.03, 0.03, 0.62), "wood", rot=(0.22, 0.0, 0.0))   # 삽
-    box((-0.74, -0.78, 0.10), (0.12, 0.03, 0.16), "steel", rot=(0.22, 0.0, 0.0))
-    render("nursery", ortho=2.36)
+    if stage >= 2:
+        for x, y in ((-0.85, -0.85), (0.85, -0.85), (0.85, 0.85), (-0.85, 0.85), (0.0, -0.85), (0.85, 0.0)):   # 울타리 말뚝
+            box((x, y, 0.28), (0.06, 0.06, 0.56), "oldwood")
+        for z in (0.30, 0.48):                                          # 가로대 (앞 두 면)
+            box((0, -0.85, z), (1.70, 0.025, 0.03), "wood")
+            box((0.85, 0, z), (0.025, 1.70, 0.03), "wood")
+        cyl((0.66, -0.66, 0.34), 0.13, 0.40, "drum_blue", verts=12, cap="water")   # 물통
+        cyl((0.66, -0.66, 0.44), 0.138, 0.03, "drum_blue", verts=12)
+        cyl((0.40, -0.72, 0.24), 0.08, 0.16, "steel", verts=9, cap="water")        # 물뿌리개
+        box((0.30, -0.72, 0.28), (0.14, 0.03, 0.03), "steel", rot=(0.0, 0.5, 0.0))
+    else:
+        cyl((0.70, -0.70, 0.24), 0.10, 0.20, "steel", verts=9, cap="water")  # 물뿌리개
+        box((0.82, -0.62, 0.28), (0.16, 0.03, 0.03), "steel", rot=(0.0, -0.5, 0.6))
+    if stage >= 3:
+        for x in (-0.80, 0.0, 0.80):                                    # 볕가림 시렁 (뒤쪽 한 줄 위)
+            for y in (0.30, 0.80):
+                box((x, y, 0.40), (0.05, 0.05, 0.80), "bark")
+        box((0, 0.30, 0.80), (1.70, 0.05, 0.05), "bark")
+        box((0, 0.80, 0.80), (1.70, 0.05, 0.05), "bark")
+        for n in range(9):                                              # 성기게 얹은 살
+            box((-0.80 + n * 0.20, 0.55, 0.835), (0.07, 0.60, 0.02), "dried" if n % 2 else "oldwood")
+        box((-0.60, -0.66, 0.40), (0.42, 0.24, 0.035), "wood")          # 모종 선반
+        for x in (-0.78, -0.42):
+            box((x, -0.66, 0.26), (0.04, 0.20, 0.26), "oldwood")
+        for n in range(3):
+            cyl((-0.73 + n * 0.13, -0.66, 0.46), 0.045, 0.08, "tile", verts=8, cap="soil")
+            rock((-0.73 + n * 0.13, -0.66, 0.54), (0.04, 0.04, 0.05), 400 + n, sub=1, rough=0.35, mat="herb")
+    box((-0.74, -0.70 + (0.0 if stage < 3 else 0.42), 0.38), (0.03, 0.03, 0.62), "wood", rot=(0.22, 0.0, 0.0))   # 삽
+    box((-0.74, -0.78 + (0.0 if stage < 3 else 0.42), 0.10), (0.12, 0.03, 0.16), "steel", rot=(0.22, 0.0, 0.0))
+    render(staged("nursery", stage), ortho=2.36)
 
 
 def kitchen():
@@ -522,8 +598,9 @@ def kitchen():
     render("kitchen", ortho=2.36)
 
 
-def fishing_spot():
-    """낚시터(2x2 칸): 말뚝 위에 깐 널마루, 생선을 널어 말리는 대, 기대 세운 낚싯대, 양동이와 통발."""
+def fishing_spot(stage=1):
+    """낚시터(2x2 칸): 말뚝 위에 깐 널마루, 생선을 널어 말리는 대, 기대 세운 낚싯대, 양동이와 통발.
+    2단계: 난간을 두르고 말림대가 길어지며 그물을 걸고 생선 상자를 둔다. 3단계: 연통 달린 훈제 오두막과 생선 통."""
     reset()
     for i in range(7):                                                  # 널마루: 삭은 널과 덜 삭은 널이 섞인다
         y = -0.66 + i * 0.22
@@ -531,18 +608,100 @@ def fishing_spot():
     for x in (-0.68, 0.68):
         for y in (-0.66, 0.66):
             cyl((x, y, 0.12), 0.06, 0.30, "bark", verts=8, cap="cut")   # 말뚝
-    for x in (-0.62, 0.30):                                             # 말림대
+    x0, x1 = (-0.62, 0.30) if stage == 1 else ((-0.62, 0.62) if stage == 2 else (-0.06, 0.66))
+    for x in (x0, x1):                                                  # 말림대
         box((x, 0.58, 0.55), (0.055, 0.055, 0.78), "bark")
-    box((-0.16, 0.58, 0.92), (1.04, 0.045, 0.045), "bark")
-    for i in range(5):                                                  # 널어 말리는 생선
-        x = -0.52 + i * 0.18
+    box(((x0 + x1) / 2, 0.58, 0.92), (x1 - x0 + 0.12, 0.045, 0.045), "bark")
+    count = int((x1 - x0 - 0.16) / 0.18) + 1
+    for i in range(count):                                              # 널어 말리는 생선
+        x = x0 + 0.10 + i * 0.18
         rock((x, 0.58, 0.76 - (i % 2) * 0.03), (0.06, 0.035, 0.15), 90 + i, sub=1, rough=0.15, mat="fish")
     box((0.58, 0.30, 0.62), (0.03, 0.03, 1.30), "wood", rot=(0.0, 0.42, 0.5))   # 기대 세운 낚싯대
     cyl((0.42, -0.36, 0.30), 0.13, 0.22, "steel", verts=10, cap="water")        # 물 담긴 양동이
     cyl((-0.42, -0.30, 0.30), 0.16, 0.24, "dried", verts=9, cap="dark")         # 통발
     rock((-0.02, -0.46, 0.22), (0.10, 0.045, 0.03), 97, sub=1, rough=0.15, mat="fish")   # 갓 잡은 생선
     rock((0.06, -0.26, 0.22), (0.09, 0.04, 0.03), 98, sub=1, rough=0.15, mat="fish")
-    render("fishing_spot", ortho=2.36)
+    if stage >= 2:
+        for y in (-0.70, -0.24, 0.22, 0.70):                            # 난간 (왼쪽 뒤 면)
+            box((-0.74, y, 0.40), (0.05, 0.05, 0.46), "bark")
+        box((-0.74, 0.0, 0.62), (0.045, 1.46, 0.045), "oldwood")
+        box((-0.76, -0.02, 0.44), (0.02, 0.86, 0.30), "dried")          # 난간에 건 그물
+        for n in range(5):
+            box((-0.775, -0.40 + n * 0.19, 0.44), (0.02, 0.02, 0.30), "bark")
+        box((0.30, 0.16, 0.25), (0.30, 0.24, 0.14), "wood")             # 생선 상자
+        for n in range(3):
+            rock((0.22 + n * 0.08, 0.16, 0.33), (0.09, 0.04, 0.025), 200 + n, sub=1, rough=0.15, mat="fish")
+    if stage >= 3:
+        hx, hy = -0.40, 0.36                                            # 훈제 오두막
+        box((hx, hy, 0.50), (0.58, 0.58, 0.64), "oldwood")
+        for n in range(5):
+            box((hx - 0.23 + n * 0.115, hy - 0.295, 0.50), (0.015, 0.012, 0.64), "bark")
+            box((hx + 0.295, hy - 0.23 + n * 0.115, 0.50), (0.012, 0.015, 0.64), "bark")
+        box((hx, hy - 0.30, 0.44), (0.20, 0.02, 0.44), "dark")          # 문
+        box((hx - 0.06, hy - 0.31, 0.44), (0.08, 0.02, 0.42), "wood", rot_z=0.5)
+        box((hx, hy - 0.17, 0.90), (0.72, 0.38, 0.035), "tile", rot=(0.50, 0, 0))    # 맞배지붕
+        box((hx, hy + 0.17, 0.90), (0.72, 0.38, 0.035), "tile", rot=(-0.50, 0, 0))
+        box((hx, hy, 0.985), (0.74, 0.05, 0.04), "rust")
+        cyl((hx + 0.16, hy + 0.12, 1.08), 0.04, 0.30, "iron", verts=8)   # 연통
+        cyl((0.58, -0.62, 0.34), 0.13, 0.32, "oldwood", verts=10, cap="fish")       # 생선 통
+        cyl((0.58, -0.62, 0.40), 0.137, 0.03, "iron", verts=10)
+    render(staged("fishing_spot", stage), ortho=2.36)
+
+
+def garden_extra(stage):
+    """텃밭(손으로 그린 2x2 칸 그림) 위에 덧붙이는 것. 텃밭 상자는 x -0.75~1.0, y -1.0~0.75 에 놓여 있다.
+    2단계: 허수아비와 콩 섶. 3단계: 섶이 길어지고 열매가 달리며, 유리 온상과 퇴비 통, 물통이 생긴다."""
+    reset()
+    sx, sy = -0.60, 0.60                                                # 허수아비 (뒤 모서리)
+    box((sx, sy, 0.50), (0.04, 0.04, 1.00), "bark")
+    box((sx, sy, 0.74), (0.56, 0.04, 0.04), "bark", rot_z=math.radians(45))
+    box((sx, sy, 0.62), (0.22, 0.10, 0.30), "cloth", rot_z=math.radians(45))
+    box((sx, sy, 0.92), (0.15, 0.15, 0.16), "paper")
+    cyl((sx, sy, 1.02), 0.16, 0.025, "dried", verts=10)
+    cyl((sx, sy, 1.07), 0.08, 0.09, "dried", verts=8)
+    n_poles = 4 if stage == 2 else 6                                    # 콩 섶 (오른쪽 뒤 면을 따라)
+    for n in range(n_poles):
+        x = (-0.10 if stage == 2 else -0.30) + n * 0.24
+        box((x, 0.50, 0.42), (0.025, 0.025, 0.90), "cut", rot=(0.28, 0, 0))
+        box((x, 0.72, 0.42), (0.025, 0.025, 0.90), "cut", rot=(-0.28, 0, 0))
+        for k in range(3):
+            rock((x, 0.61 + (k - 1) * 0.07, 0.30 + k * 0.20), (0.09, 0.07, 0.11), 500 + n * 7 + k, sub=2, rough=0.4, mat="herb")
+        if stage >= 3:
+            box((x + 0.03, 0.52, 0.34 + (n % 3) * 0.14), (0.045, 0.045, 0.045), "cloth")   # 익은 열매
+    box(((-0.10 if stage == 2 else -0.30) + (n_poles - 1) * 0.12, 0.61, 0.82), (n_poles * 0.24, 0.025, 0.025), "cut")
+    if stage >= 3:
+        box((-0.44, -0.72, 0.30), (0.42, 0.40, 0.16), "glass")          # 유리 온상 (왼쪽 모서리)
+        box((-0.44, -0.72, 0.385), (0.46, 0.44, 0.02), "wood")
+        box((-0.44, -0.72, 0.39), (0.36, 0.34, 0.02), "glass")
+        box((-0.44, -0.72, 0.395), (0.02, 0.44, 0.02), "wood")
+        box((0.74, 0.44, 0.22), (0.34, 0.34, 0.30), "oldwood")          # 퇴비 통
+        rock((0.74, 0.44, 0.38), (0.14, 0.14, 0.05), 520, sub=1, rough=0.4, mat="soil")
+    render("garden_extra_%d" % stage)
+
+
+def scrap_extra(kind):
+    """고철 작업장 그림에 덧붙이는 것. heap: 쌓아 둔 고철 더미. hoist: 쇠기둥 기중기에 매단 엔진 덩이."""
+    reset()
+    if kind == "heap":
+        for n in range(9):
+            a = n * 2.4
+            d = 0.14 + (n % 3) * 0.16
+            rock((math.cos(a) * d, math.sin(a) * d, 0.12 + (n % 4) * 0.09), (0.26, 0.21, 0.14), 600 + n, sub=1, rough=0.25,
+                 mat=("rust", "pot", "iron", "rust")[n % 4])
+        box((0.05, -0.10, 0.36), (0.90, 0.05, 0.05), "steel", rot=(0.2, 0.5, 0.7))      # 삐져나온 쇠파이프
+        box((-0.12, 0.08, 0.42), (0.50, 0.36, 0.03), "drum_olive", rot=(0.5, 0.3, 0.2))       # 함석 조각
+        cyl((0.44, -0.34, 0.14), 0.17, 0.10, "iron", rot=(0.4, 0.2, 0), verts=12)       # 타이어
+        cyl((-0.44, -0.30, 0.13), 0.10, 0.26, "copper", verts=9)                        # 구리 통
+    else:
+        box((0, 0, 0.03), (0.34, 0.34, 0.06), "iron")
+        box((0, 0, 0.70), (0.10, 0.10, 1.34), "gold")                                  # 기둥
+        box((0.26, 0, 1.34), (0.72, 0.09, 0.10), "gold")                               # 팔
+        box((0.14, 0, 1.16), (0.42, 0.03, 0.03), "iron", rot=(0, 0.75, 0))              # 버팀쇠
+        box((0.52, 0, 1.10), (0.015, 0.015, 0.42), "iron")                             # 사슬
+        box((0.52, 0, 0.74), (0.30, 0.24, 0.26), "pot")                                # 엔진 덩이
+        cyl((0.52, 0, 0.91), 0.05, 0.06, "steel", verts=8)
+        box((0.52, -0.125, 0.74), (0.16, 0.01, 0.12), "copper")
+    render("scrap_" + kind)
 
 
 def rounded_block(z0, z1, half, r, mat, grow=0.0, verts=20):
@@ -821,12 +980,40 @@ def plaza(level, mode):
            look_z=(32 * scale - 24) / (22.627 * math.cos(math.radians(30))))
 
 
-def rain_barrels():
+def rain_barrels(stage=1):
     """빗물 수집기 앞에 늘어선 물통 셋: 파란 플라스틱 통(뚜껑 없이 물이 찼다), 널 뚜껑을 반쯤 덮은 녹슨 드럼통, 양동이를 얹은 풀빛 통.
-    X 방향(화면 오른쪽 아래)으로 늘어선다. build_sprites 가 테두리에 맞춰 잘라 건물 그림 앞에 붙인다."""
+    X 방향(화면 오른쪽 아래)으로 늘어선다. build_sprites 가 테두리에 맞춰 잘라 건물 그림 앞에 붙인다.
+    2단계: 가운데가 쇠틀에 든 큰 물탱크로 바뀐다. 3단계: 왼쪽이 다리 달린 높은 물탱크로 바뀌고 관으로 잇는다."""
     reset()
     r, h = 0.185, 0.46
     for n, (mat, x) in enumerate((("drum_blue", -0.50), ("rust", 0.0), ("drum_olive", 0.50))):
+        if n == 1 and stage >= 2:                                      # 쇠틀에 든 네모 물탱크
+            box((x, 0, 0.04), (0.42, 0.40, 0.08), "wood")
+            box((x, 0, 0.32), (0.36, 0.34, 0.46), "paper")
+            box((x, 0, 0.24), (0.37, 0.35, 0.22), "water")
+            for dx in (-0.19, 0.0, 0.19):
+                for dy in (-0.18, 0.18):
+                    box((x + dx, dy, 0.32), (0.02, 0.02, 0.50), "steel")
+            for z in (0.14, 0.34, 0.56):
+                box((x, -0.18, z), (0.40, 0.02, 0.02), "steel")
+                box((x + 0.19, 0, z), (0.02, 0.38, 0.02), "steel")
+            cyl((x, 0, 0.57), 0.07, 0.03, "drum_blue", verts=10)
+            continue
+        if n == 0 and stage >= 3:                                      # 다리 달린 높은 물탱크
+            for dx in (-0.14, 0.14):
+                for dy in (-0.14, 0.14):
+                    box((x + dx, dy, 0.33), (0.035, 0.035, 0.66), "iron")
+            box((x, -0.14, 0.34), (0.44, 0.02, 0.02), "rust", rot=(0, 0.9, 0))
+            box((x + 0.14, 0, 0.34), (0.02, 0.44, 0.02), "rust", rot=(0.9, 0, 0))
+            box((x, 0, 0.67), (0.38, 0.38, 0.03), "oldwood")
+            cyl((x, 0, 0.90), 0.20, 0.44, "steel", verts=16)
+            for z in (0.74, 0.90, 1.06):
+                cyl((x, 0, z), 0.208, 0.03, "rust", verts=16)
+            cyl((x, 0, 1.14), 0.17, 0.05, "rust", verts=16)
+            cyl((x, 0, 1.18), 0.09, 0.04, "iron", verts=10)
+            box((x + 0.22, 0, 0.62), (0.03, 0.03, 0.30), "steel")       # 내려오는 관
+            box((x + 0.34, 0, 0.60), (0.24, 0.03, 0.03), "steel")
+            continue
         cyl((x, 0, h / 2), r, h, mat, verts=16)
         for z in (0.10, 0.25, 0.40):                                   # 테
             cyl((x, 0, z), r + 0.012, 0.035, "iron" if n == 1 else mat, verts=16)
@@ -840,11 +1027,17 @@ def rain_barrels():
         else:
             cyl((x + 0.02, -0.02, h + 0.09), 0.085, 0.15, "steel", verts=10)   # 얹어 둔 양동이
             cyl((x + 0.02, -0.02, h + 0.165), 0.07, 0.01, "water", verts=10)
-    render("rain_barrels")
+    render(staged("rain_barrels", stage))
 
 
 JOBS = {"rain_barrels": rain_barrels, "cave": cave, "fishing_spot": fishing_spot, "kitchen": kitchen, "nursery": nursery, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
         "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
+for _st in (2, 3):
+    for _fn in (woodpile, herb_garden, nursery, fishing_spot, rain_barrels):
+        JOBS[staged(_fn.__name__, _st)] = lambda fn=_fn, st=_st: fn(st)
+    JOBS["garden_extra_%d" % _st] = lambda st=_st: garden_extra(st)
+JOBS["scrap_heap"] = lambda: scrap_extra("heap")
+JOBS["scrap_hoist"] = lambda: scrap_extra("hoist")
 for _lv in range(1, 11):
     for _mode in ("day", "night", "off"):
         JOBS["plaza_%d_%s" % (_lv, _mode)] = lambda lv=_lv, mode=_mode: plaza(lv, mode)

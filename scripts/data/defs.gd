@@ -786,7 +786,18 @@ static func sprite_name(type: String, level: int) -> String:
 		return "bridge_broken" if level <= 1 else "bridge_fixed"
 	if type == "cave" and level >= 2:
 		return "cave_deep"
+	if STAGED.has(type):
+		var stage := building_stage(level)
+		return type if stage == 1 else "%s_%d" % [type, stage]
 	return type
+
+
+## 레벨이 오르면 모습이 달라지는 건물 (그림 <이름>, <이름>_2, <이름>_3)
+const STAGED: Array[String] = ["garden", "herb_garden", "water_collector", "fishing_spot", "nursery", "scrapyard", "woodpile"]
+const STAGE_LEVELS: Array[int] = [3, 6]   # 이 레벨에서 2단계, 3단계 모습이 된다
+
+static func building_stage(level: int) -> int:
+	return 1 if level < STAGE_LEVELS[0] else (2 if level < STAGE_LEVELS[1] else 3)
 
 
 static func max_level(type: String) -> int:
