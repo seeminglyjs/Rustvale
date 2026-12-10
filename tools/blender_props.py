@@ -122,7 +122,7 @@ def M(name):
             "water": lambda: material("water", flat((0.10, 0.30, 0.42, 1))),
             "fish": lambda: material("fish", noisy((0.30, 0.36, 0.40), (0.62, 0.68, 0.70), 20.0, spec=0.6, rough=0.4)),
             "pot": lambda: material("pot", noisy((0.05, 0.055, 0.07), (0.20, 0.21, 0.24), 6.0, spec=0.6, rough=0.4)),
-            "stew": lambda: material("stew", flat((0.62, 0.30, 0.10, 1))),
+            "stew": lambda: material("stew", flat((0.30, 0.12, 0.035, 1))),
             "ember": lambda: material("ember", flat((0.9, 0.22, 0.03, 1), 0.6)),
             "gold": lambda: material("gold", flat((0.70, 0.46, 0.08, 1), 0.08)),
             "copper": lambda: material("copper", flat((0.55, 0.22, 0.08, 1))),
