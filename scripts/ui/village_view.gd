@@ -457,10 +457,13 @@ func _rebuild_wild() -> void:
 				continue
 			var sprite := _pond_sprite(Vector2i(gx, gy))
 			_ponds.append({"tex": sprite["tex"], "pos": sprite["pos"], "mod": _wild_color(maxf(d, 0.0)) if d > 0.0 else Color.WHITE})
+	var rows := Defs.land_rows(level)
+	for k in range(floori((rows.x - Defs.WILD_RANGE * 2.0) / RIVER_CHUNK) - 1, ceili((rows.y + Defs.WILD_RANGE * 2.0) / RIVER_CHUNK) + 1):
+		var river := _river_sprite(k, level)
+		_ponds.append({"tex": river["tex"], "pos": river["pos"], "mod": Color.WHITE})
 	_wild_back.clear()
 	_wild_edge.clear()
 	_wild_front.clear()
-	var rows := Defs.land_rows(level)
 	var half := Defs.land_half_width(level)
 	var reach := Defs.WILD_RANGE
 	for v in range(rows.x - reach * 2, rows.y + reach * 2):
@@ -589,6 +592,8 @@ func _cell_tufts(cell: Vector2i) -> Array[Dictionary]:
 		const WATER_PICK: Array[int] = [0, 1, 0, 2, 3, 1, 4, 0, 2, 5, 3, 6, 1, 7]
 		if h % 5 < 2:
 			return out
+		if Defs.river_depth(Vector2(cell) + Vector2(0.5, 0.5)) > 0.6:
+			return out  # 강 한가운데는 물살이 있어 아무것도 떠 있지 않다
 		var pick := WATER_PICK[(h >> 5) % WATER_PICK.size()]
 		if pick >= 5 and (h >> 11) % 3 != 0:  # 잡동사니는 드물게
 			pick = 0
@@ -698,45 +703,117 @@ func _pond_sprite(grid: Vector2i) -> Dictionary:
 			var wx := origin.x + px + 0.5
 			var wy := origin.y + py + 0.5
 			var p := Vector2(wx / Defs.TILE_W + wy / Defs.TILE_H, wy / Defs.TILE_H - wx / Defs.TILE_W)
-			var d := Defs.pond_depth(pond, p)
-			if d < -0.2:
+			var col := _water_pixel(Defs.pond_depth(pond, p), _pond_noise.get_noise_2d(wx, wy * 2.0), px, py)
+			if col.a <= 0.0:
 				continue
-			var n := _pond_noise.get_noise_2d(wx, wy * 2.0)  # -1 ~ 1
-			var checker := (px + py) % 2 == 0
-			d += n * 0.1
-			var col: Color
-			if d < -0.07:
-				col = BANK[1] if checker and n > 0.0 else BANK[0]  # 물가 둑의 그늘
-				if d < -0.14 and checker:
-					continue
-			elif d < 0.0:
-				col = BANK[0]
-			elif d < 0.09:
-				col = WATER_LINE if n > -0.35 else WATER_MID  # 물가의 밝은 물결선 (군데군데 끊긴다)
-			elif d < 0.85:
-				# 얕은 물: 물풀 얼룩이 한 칸 걸러 찍혀 물과 섞인다
-				var k := n + (0.85 - d) * 0.9
-				if k > 0.75:
-					col = ALGAE[1] if checker else ALGAE[0]
-					if k > 1.2 and (px * 7 + py * 13) % 11 == 0:
-						col = ALGAE[2]
-				elif k > 0.35:
-					col = ALGAE[0] if checker else WATER_MID
-				else:
-					col = WATER_MID
-			elif d < 1.1:
-				col = WATER_MID if checker else WATER_DEEP[1]
-			else:
-				col = WATER_DEEP[0] if n < -0.15 else WATER_DEEP[1]
-				if n > 0.55 and py % 3 == 0:
-					col = WATER_MID  # 잔물결
 			img.set_pixel(px, py, col)
 	var out := {"tex": ImageTexture.create_from_image(img), "pos": origin}
 	_pond_textures[grid] = out
 	return out
 
 
+## 물 그림의 한 점 색. d 는 물 안쪽으로 들어온 깊이(칸), n 은 잡음(-1 ~ 1). 그리지 않는 점은 투명.
+func _water_pixel(d: float, n: float, px: int, py: int) -> Color:
+	if d < -0.2:
+		return Color(0, 0, 0, 0)
+	var checker := (px + py) % 2 == 0
+	d += n * 0.1
+	var col: Color
+	if d < -0.07:
+		col = BANK[1] if checker and n > 0.0 else BANK[0]  # 물가 둑의 그늘
+		if d < -0.14 and checker:
+			return Color(0, 0, 0, 0)
+	elif d < 0.0:
+		col = BANK[0]
+	elif d < 0.09:
+		col = WATER_LINE if n > -0.35 else WATER_MID  # 물가의 밝은 물결선 (군데군데 끊긴다)
+	elif d < 0.85:
+		# 얕은 물: 물풀 얼룩이 한 칸 걸러 찍혀 물과 섞인다
+		var k := n + (0.85 - d) * 0.9
+		if k > 0.75:
+			col = ALGAE[1] if checker else ALGAE[0]
+			if k > 1.2 and (px * 7 + py * 13) % 11 == 0:
+				col = ALGAE[2]
+		elif k > 0.35:
+			col = ALGAE[0] if checker else WATER_MID
+		else:
+			col = WATER_MID
+	elif d < 1.1:
+		col = WATER_MID if checker else WATER_DEEP[1]
+	else:
+		col = WATER_DEEP[0] if n < -0.15 else WATER_DEEP[1]
+		if n > 0.55 and py % 3 == 0:
+			col = WATER_MID  # 잔물결
+	return col
+
+
+const RIVER_CHUNK := 4   # 강 그림 한 토막의 세로 길이 (x + y 단위)
+const RIVER_REACH := 6.5 # 강 한가운데(RIVER_U)에서 좌우로 그리는 폭 (x - y 단위)
+static var _river_textures := {}
+
+
+## 강 그림의 k 번째 토막 { tex, pos }. 숲 쪽은 멀수록 어두워지도록 색을 미리 입혀 둔다 (등급마다 다시 만든다).
+func _river_sprite(k: int, level: int) -> Dictionary:
+	var key := Vector2i(k, level)
+	if _river_textures.has(key):
+		return _river_textures[key]
+	if _pond_noise == null:
+		_pond_noise = FastNoiseLite.new()
+		_pond_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+		_pond_noise.frequency = 0.09
+	var w := int(RIVER_REACH * 2.0 * HALF_W)
+	var h := RIVER_CHUNK * HALF_H
+	var origin := Vector2((Defs.RIVER_U - RIVER_REACH) * HALF_W, k * RIVER_CHUNK * HALF_H)
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for py in h:
+		for px in w:
+			var wx := origin.x + px + 0.5
+			var wy := origin.y + py + 0.5
+			var p := Vector2(wx / Defs.TILE_W + wy / Defs.TILE_H, wy / Defs.TILE_H - wx / Defs.TILE_W)
+			var d := Defs.river_depth(p)
+			if d < -0.25:
+				continue
+			# 강물은 흐르는 쪽(아래)으로 길게 늘인 잡음을 써서 결이 세로로 선다
+			# 깊이를 부풀려서 물풀 낀 얕은 물은 물가에만 남기고 가운데는 깊은 물길이 되게 한다.
+			var col := _water_pixel(d * 1.7 if d > 0.0 else d, _pond_noise.get_noise_2d(wx * 1.6, wy * 0.7), int(origin.x) + px, int(origin.y) + py)
+			if col.a <= 0.0:
+				continue
+			var wild := Defs.wild_distance(Vector2i(floori(p.x), floori(p.y)), level)
+			img.set_pixel(px, py, col * _wild_color(wild) if wild > 0.0 else col)
+	var out := {"tex": ImageTexture.create_from_image(img), "pos": origin}
+	_river_textures[key] = out
+	return out
+
+
+const FLOW_STREAKS := 46
+
+
+## 강 위를 떠내려가는 밝은 물결 줄기. 매 장면 다시 그려서 물이 흐르는 것처럼 보인다.
+func _draw_river_flow() -> void:
+	var level := GameState.campfire_level()
+	var rows := Defs.land_rows(level)
+	var v0 := float(rows.x - Defs.WILD_RANGE * 2)
+	var span := float(rows.y - rows.x + Defs.WILD_RANGE * 4)
+	for i in FLOW_STREAKS:
+		var h := Defs.cell_hash(Vector2i(i * 7 + 3, 911))
+		var lane := (float(h % 100) / 100.0 - 0.5) * 1.5            # 강 한가운데에서 벗어난 정도 (x - y 단위)
+		var speed := 1.6 + float((h >> 8) % 60) / 60.0 - absf(lane)  # 가운데가 빠르다
+		var t := fposmod(float((h >> 15) % 1000) / 1000.0 + _time * speed / span, 1.0)
+		var v := v0 + t * span
+		var length := 0.5 + float((h >> 4) % 5) * 0.12
+		var a := Vector2((Defs.river_center(v) + lane) * HALF_W, v * HALF_H)
+		var b := Vector2((Defs.river_center(v + length) + lane) * HALF_W, (v + length) * HALF_H)
+		var cell := Vector2i(floori((a.x / HALF_W + v) * 0.5), floori((v - a.x / HALF_W) * 0.5))
+		var wild := Defs.wild_distance(cell, level)
+		if wild > Defs.WILD_RANGE:
+			continue
+		var col := WATER_LINE.lightened(0.18) * (_wild_color(wild) if wild > 0.0 else Color.WHITE)
+		col.a *= 0.9 * sin(t * PI) ** 0.3 * (0.6 + 0.4 * sin(_time * 2.0 + i))
+		_main.draw_line(a.round(), b.round(), col, 1.0)
+
+
 func _draw_main() -> void:
+	_draw_river_flow()
 	# 화면 아래쪽에 있는 것이 위에 그려지도록 기준 y 순서로 그린다.
 	# 건물·생존자를 정렬한 뒤, 이미 정렬돼 있는 가장자리 숲과 번갈아 가며 그린다.
 	var items: Array[Dictionary] = []
