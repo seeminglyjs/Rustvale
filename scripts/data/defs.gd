@@ -108,19 +108,20 @@ const ROLES := {
 }
 const ROLE_ORDER: Array[String] = ["worker", "lumberjack", "miner", "scout"]
 ## 숙련 단계별로 필요한 누적 경험치 (일한 시간, 초). 1단계부터 시작한다.
-const XP_LEVELS: Array[int] = [0, 300, 900, 2100, 4500]
+# 하루가 1440초라서: 2단계 하루, 3단계 사흘, 4단계 이레, 5단계 보름
+const XP_LEVELS: Array[int] = [0, 1440, 4320, 10080, 21600]
 const WORKER_BONUS_PER_LEVEL := 0.1
 ## 나무 한 그루를 베는 데 걸리는 시간(초)과 얻는 목재
-const CHOP_SECONDS := 45.0
-const WOOD_PER_TREE := 4
-const WOOD_PER_LEVEL := 2
+const CHOP_SECONDS := 60.0
+const WOOD_PER_TREE := 3
+const WOOD_PER_LEVEL := 1
 ## 잔해 더미 하나를 깨는 데 걸리는 시간(초)과 얻는 고철
 const MINE_SECONDS := 60.0
 const SCRAP_PER_ROCK := 8
-const ORE_CHANCE_PER_LEVEL := 0.1
+const ORE_CHANCE_PER_LEVEL := 0.05
 ## 동굴에서 한 번 캘 때(MINE_SECONDS) 나오는 고철과 희귀 광물을 찾을 기본 확률. 동굴은 캐도 없어지지 않는다.
 const SCRAP_PER_CAVE := 3
-const CAVE_ORE_CHANCE := 0.2
+const CAVE_ORE_CHANCE := 0.12
 ## 마을 땅에 벨 나무나 깰 잔해가 없으면 숲 가장자리까지 나간다: 이만큼 느려지고, 땅은 비워지지 않는다.
 const EDGE_SPEED := 0.5
 ## 건물 일자리가 없는 일꾼: 물자를 날라 나무꾼·광부의 속도를 올리고(1명당, 2명까지), 땅에 연못이 있으면 물을 긷는다(초당).
