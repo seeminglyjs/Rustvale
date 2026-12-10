@@ -738,10 +738,14 @@ func assign_jobs() -> void:
 			continue
 		if target < 0:
 			# 생존 자원이 넉넉하면 일꾼이 가장 적은 건물부터 (같으면 우선순위 순서)
-			var fewest := 1 << 30
+			var least := INF
 			for i in order:
-				if free[i] > 0 and assigned.get(i, 0) < fewest:
-					fewest = assigned.get(i, 0)
+				if free[i] <= 0 or _stocked(i):
+					continue
+				# 만드는 것이 가장 적게(며칠치인지로 따져서) 쌓인 건물부터. 이미 사람이 있으면 조금 뒤로 미룬다.
+				var days: float = _stock_days(i) + 0.25 * int(assigned.get(i, 0))
+				if days < least:
+					least = days
 					target = i
 		if target < 0:
 			continue  # 남은 일자리가 없다
@@ -757,6 +761,24 @@ func assign_jobs() -> void:
 		for k: String in consume:
 			if net.has(k):
 				net[k] -= float(consume[k])
+
+
+## 다른 자원을 써서 만드는 건물(장작 패는 곳)인데 만드는 것이 이미 하루 반치 넘게 쌓여 있는지.
+## 그렇다면 급하지 않을 때는 사람을 두지 않는다 (목재를 연료로 다 바꿔 버리지 않게).
+func _stocked(id: int) -> bool:
+	var def: Dictionary = Defs.BUILDINGS[buildings[id]["type"]]
+	return not def.get("consume", {}).is_empty() and _stock_days(id) >= 1.5
+
+
+## 그 건물이 만드는 것이 지금 며칠치 쌓여 있는지 (여러 가지를 만들면 가장 적은 것). 쓰이지 않는 것만 만들면 아주 큰 값.
+func _stock_days(id: int) -> float:
+	var def: Dictionary = Defs.BUILDINGS[buildings[id]["type"]]
+	var days := INF
+	for k: String in def.get("produce", {}):
+		var drain := fire_fuel() if k == "fuel" else float(Defs.SURVIVOR_UPKEEP.get(k, 0.0)) * present_count()
+		if drain > 0.0:
+			days = minf(days, float(res.get(k, 0.0)) / (drain * SECONDS_PER_DAY))
+	return days
 
 
 ## 지금 쌓아 둔 양으로 버티는 시간(초). 줄지 않으면 아주 큰 값.
