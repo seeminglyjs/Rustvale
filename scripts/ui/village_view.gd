@@ -1184,27 +1184,45 @@ func _watch_gather_targets() -> void:
 
 
 const FALL_SECONDS := 0.85
+const STUMP_ROWS := 10        # 나무 그림 맨 아래에서 이만큼이 밑동으로 남는다
+const STUMP_STAY := 6.0       # 밑동이 그대로 남아 있는 시간
+const STUMP_FADE := 3.0       # 그 뒤 흐려지며 사라지는 시간
 
 
-## 쓰러지는 나무들: 밑동을 축으로 점점 빨리 기울다가 땅에 닿으며 흐려지고, 닿은 자리에 먼지와 잎이 인다.
+## 쓰러지는 나무들: 밑동은 제자리에 남고, 잘린 자리 위쪽만 그 자리를 축으로 점점 빨리 기울어 넘어간다.
+## 넘어간 윗부분은 땅에 닿으며 흐려지고 낮은 흙먼지와 잎·부스러기가 인다. 밑동은 한동안 남았다가 흐려지며 사라진다.
 func _draw_falls() -> void:
 	var keep: Array[Dictionary] = []
 	for f in _falls:
-		var t := (_time - float(f["start"])) / FALL_SECONDS
-		var base: Vector2 = f["base"]
-		var tex: Texture2D = f["tex"]
-		var dir: float = f["dir"]
-		if t >= 1.0:
-			# 땅에 닿은 자리: 펑 터지는 먼지 대신 줄기를 따라 낮게 이는 흙먼지와 흩어지는 잎·부스러기
-			for k in 3:
-				var landed := base + Vector2(dir * tex.get_height() * (0.2 + 0.22 * k), 0)
-				_spawn_fx("fx_chips", landed + Vector2(0, -2), (k % 2 == 0) == (dir < 0.0))
-				_dust.append({"pos": landed + Vector2(0, 1), "start": _time + k * 0.05})
+		var age := _time - float(f["start"])
+		if age >= FALL_SECONDS + STUMP_STAY + STUMP_FADE:
 			continue
 		keep.append(f)
-		var angle := dir * deg_to_rad(86.0) * t * t          # 처음엔 천천히, 갈수록 빨리
-		_main.draw_set_transform(base, angle, Vector2.ONE)
-		_main.draw_texture(tex, Vector2(f["at"]) - base, Color(1, 1, 1, 1.0 - smoothstep(0.8, 1.0, t)))
+		var tex: Texture2D = f["tex"]
+		var at: Vector2 = f["at"]
+		var dir: float = f["dir"]
+		var w := float(tex.get_width())
+		var top_h := float(tex.get_height() - STUMP_ROWS)
+		var cut := at + Vector2(w * 0.5, top_h)           # 잘린 자리 (윗부분이 꺾이는 축)
+		# 밑동: 줄기 둘레만 남긴다 (넓게 깔린 나무 그늘은 뺀다)
+		var fade := 1.0 - clampf((age - FALL_SECONDS - STUMP_STAY) / STUMP_FADE, 0.0, 1.0)
+		_main.draw_texture_rect_region(tex, Rect2(cut + Vector2(-11, 0), Vector2(22, STUMP_ROWS)),
+				Rect2(w * 0.5 - 11.0, top_h, 22, STUMP_ROWS), Color(1, 1, 1, fade))
+		_main.draw_rect(Rect2(cut + Vector2(-4, -1), Vector2(8, 2)), Color(Color8(206, 172, 116), fade))   # 잘린 단면
+		_main.draw_rect(Rect2(cut + Vector2(-3, -1), Vector2(6, 1)), Color(Color8(232, 204, 148), fade))
+		var t := age / FALL_SECONDS
+		if t >= 1.0:
+			if not f.get("landed", false):
+				f["landed"] = true
+				for k in 3:
+					var landed := cut + Vector2(dir * top_h * (0.3 + 0.25 * k), float(STUMP_ROWS) - 3.0)
+					_spawn_fx("fx_chips", landed + Vector2(0, -2), (k % 2 == 0) == (dir < 0.0))
+					_dust.append({"pos": landed + Vector2(0, 1), "start": _time + k * 0.05})
+			continue
+		var angle := dir * deg_to_rad(84.0) * t * t          # 처음엔 천천히, 갈수록 빨리
+		_main.draw_set_transform(cut, angle, Vector2.ONE)
+		_main.draw_texture_rect_region(tex, Rect2(Vector2(-w * 0.5, -top_h), Vector2(w, top_h)), Rect2(0, 0, w, top_h),
+				Color(1, 1, 1, 1.0 - smoothstep(0.8, 1.0, t)))
 		_main.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_falls = keep
 	var live: Array[Dictionary] = []
