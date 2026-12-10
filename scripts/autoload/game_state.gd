@@ -1103,7 +1103,9 @@ func _stocked(id: int) -> bool:
 	if days == INF:
 		return false
 	if not def.get("consume", {}).is_empty() and def["produce"].has("fuel"):
-		return days >= STOCK_DAYS_MADE
+		# 하루 반치를 두고, 마을 등급을 올리는 데 연료가 그보다 많이 들면 그만큼까지 팬다
+		# (전에는 하루 반치에서 멈춰서 연료 567이 드는 10등급에 영영 닿지 못하고 목재만 쌓였다)
+		return days >= STOCK_DAYS_MADE and float(res.get("fuel", 0.0)) >= _fuel_goal()
 	for k: String in def.get("produce", {}):
 		if stock_days(k) < (STOCK_DAYS_FOOD if k == "food" else STOCK_DAYS):
 			return false
@@ -1130,6 +1132,11 @@ func _stock_days(id: int) -> float:
 	for k: String in Defs.BUILDINGS[buildings[id]["type"]].get("produce", {}):
 		days = minf(days, float(res.get(k, 0.0)) / SCRAP_DAY if k == "scrap" else stock_days(k))
 	return days
+
+
+## 다음 마을 등급에 드는 연료 (저장 한도를 넘지 않게)
+func _fuel_goal() -> float:
+	return minf(float(Defs.cost("campfire", campfire_level()).get("fuel", 0)), storage_cap("fuel") - 1.0)
 
 
 ## 병났거나, 아프거나, 앓아누운 사람이 마을에 있는지 (약이 바로 쓰일 사람)
@@ -1428,9 +1435,14 @@ func simulate(seconds: float) -> void:
 	_tick_decisions(seconds)
 
 	_arrival_timer += seconds
-	while _arrival_timer >= Defs.ARRIVAL_SECONDS:
-		_arrival_timer -= Defs.ARRIVAL_SECONDS
+	while _arrival_timer >= arrival_seconds():
+		_arrival_timer -= arrival_seconds()
 		_try_arrival()
+
+
+## 새 식구가 찾아오는 간격(초): 마을이 클수록 뜸해진다 (ARRIVAL_POP 명까지는 하루에 한 번, 그 뒤로는 사람 수에 비례)
+func arrival_seconds() -> float:
+	return Defs.ARRIVAL_SECONDS * maxf(1.0, float(survivors.size()) / Defs.ARRIVAL_POP)
 
 
 ## 자원마다 쌓아 둘 수 있는 양: 건물들의 저장량을 모두 더한 것 (저장하는 건물이 없는 자원은 한도가 없다)
