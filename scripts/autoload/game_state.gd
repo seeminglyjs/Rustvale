@@ -40,6 +40,7 @@ const HERB_IDLE_DAYS := 2.0
 const HELP_WOOD_STOCK := 40.0
 
 var res: Dictionary = {}
+var caps := {}   # 자원마다 저장 한도 (_update_caps 가 채운다)
 ## [{ "name": String, "job": int(건물 id, -1이면 쉬는 중), "joined": float(합류한 elapsed),
 ##    "away": bool(원정 중), "role": String(Defs.ROLES), "xp": { 직업: float }, "progress": float(베기·깨기 진행) }]
 var survivors: Array[Dictionary] = []
@@ -907,6 +908,12 @@ func _stocked(id: int) -> bool:
 	if def.get("grows_trees", false):
 		return nursery_trees >= Defs.NURSERY_STOCK or float(res.get("water", 0.0)) <= 0.0
 	var days := _stock_days(id)
+	var full: bool = not def.get("produce", {}).is_empty()
+	for k: String in def.get("produce", {}):
+		if not storage_full(k):
+			full = false
+	if full:
+		return true   # 쌓아 둘 곳이 꽉 찼다: 더 만들어도 버려진다
 	if def.get("produce", {}).has("scrap"):
 		return false   # 고철은 쌓아 둘수록 좋다: 다른 것이 다 넉넉하면 여기로 온다
 	if days == INF:
@@ -1198,7 +1205,11 @@ func simulate(seconds: float) -> void:
 	_rain_share = Defs.rain_share(elapsed, seconds)
 	_update_rates()
 	for k: String in Defs.RESOURCES:
-		res[k] = maxf(float(res[k]) + float(rates[k]) * seconds, 0.0)
+		var now := float(res[k])
+		var next := now + float(rates[k]) * seconds
+		if caps.has(k) and next > now:
+			next = minf(next, maxf(float(caps[k]), now))   # 한도까지만 만든다 (원정·철거로 넘치게 얻은 것은 그대로 둔다)
+		res[k] = maxf(next, 0.0)
 	elapsed += seconds
 
 	var was_lit := fire_lit
@@ -1237,7 +1248,28 @@ func simulate(seconds: float) -> void:
 		_try_arrival()
 
 
+## 자원마다 쌓아 둘 수 있는 양: 건물들의 저장량을 모두 더한 것 (저장하는 건물이 없는 자원은 한도가 없다)
+func _update_caps() -> void:
+	caps = {}
+	for id: int in buildings:
+		var b: Dictionary = buildings[id]
+		if not Defs.BUILDINGS[b["type"]].has("store"):
+			continue
+		var st := Defs.storage(b["type"], int(b["level"]))
+		for k: String in st:
+			caps[k] = float(caps.get(k, 0.0)) + float(st[k])
+
+
+func storage_cap(k: String) -> float:
+	return float(caps.get(k, INF))
+
+
+func storage_full(k: String) -> bool:
+	return caps.has(k) and float(res.get(k, 0.0)) >= float(caps[k]) - 0.5
+
+
 func _update_rates() -> void:
+	_update_caps()
 	burning_wood = float(res.get("fuel", 0.0)) <= 0.0 and float(res.get("wood", 0.0)) > 0.0
 	fire_lit = float(res.get("fuel", 0.0)) > 0.0 or burning_wood
 	starving = float(res.get("food", 0.0)) <= 0.0 or float(res.get("water", 0.0)) <= 0.0

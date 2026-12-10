@@ -371,11 +371,15 @@ func _refresh_hud() -> void:
 	for k: String in Defs.RESOURCES:
 		var per_min := float(gs.rates.get(k, 0.0)) * 60.0
 		var rate_col := COL_BAD if per_min < -0.05 else COL_TEXT_DIM
-		var amount_col := COL_BAD if float(gs.res[k]) <= 0.0 else Color.WHITE
+		var full: bool = gs.storage_full(k)
+		var amount_col := COL_BAD if float(gs.res[k]) <= 0.0 else (COL_ACCENT if full else Color.WHITE)
+		var amount := Defs.format_amount(gs.res[k])
+		if gs.caps.has(k):
+			amount += "[color=#%s]/%s[/color]" % [COL_TEXT_DIM.to_html(false), Defs.format_amount(gs.caps[k])]
 		parts.append("[color=#%s]%s[/color] [color=#%s]%s[/color] [color=#%s]%s[/color]" % [
 			Color(Defs.RESOURCE_COLORS[k]).to_html(false), Defs.RESOURCE_NAMES[k],
-			amount_col.to_html(false), Defs.format_amount(gs.res[k]),
-			rate_col.to_html(false), _fmt_rate(per_min)])
+			amount_col.to_html(false), amount,
+			rate_col.to_html(false), "가득" if full and per_min >= 0.0 else _fmt_rate(per_min)])
 	var mineral_count := 0
 	for id: String in gs.minerals:
 		mineral_count += int(gs.minerals[id])
@@ -753,6 +757,12 @@ func _refresh_building_panel() -> void:
 	var cap := Defs.capacity(type, level)
 	if cap > 0:
 		lines.append("수용 %d명" % cap)
+	var stored := Defs.storage(type, level)
+	if not stored.is_empty():
+		var parts: PackedStringArray = []
+		for k: String in stored:
+			parts.append("%s %d (마을 %s/%s)" % [Defs.RESOURCE_NAMES[k], int(stored[k]), Defs.format_amount(gs.res[k]), Defs.format_amount(gs.storage_cap(k))])
+		lines.append("저장: " + ", ".join(parts))
 	var slots := Defs.slots(type, level)
 	if slots > 0:
 		var workers := gs.workers_at(_panel_building)

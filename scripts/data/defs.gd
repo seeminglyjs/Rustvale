@@ -376,6 +376,7 @@ static func wild_object(cell: Vector2i) -> String:
 ## type: 내부 이름. name: 화면 이름. size: 차지하는 칸(한 변). cost: 1레벨 건설 비용.
 ## growth: 업그레이드 비용 배율. max_level: 있으면 그 레벨까지만. slots: 1레벨 일자리 수(레벨마다 +1).
 ## produce/consume: 일꾼 1명당 초당 양. capacity: 1레벨 수용 인원(레벨마다 +capacity_per_level).
+## store: 1레벨에 쌓아 둘 수 있는 양(레벨마다 그만큼 더). 마을의 저장 한도는 모든 건물의 합이다.
 ## flat: 땅에 깔리는 것(길). repeat: 놓은 뒤에도 계속 이어서 놓는다.
 ## salvage: 치울 때 얻는 자원(없으면 건설 비용의 절반을 돌려받는다).
 ## repair: 폐건물을 고쳐서 바꿀 수 있는 건물과 비용 [{ into, cost }].
@@ -386,6 +387,7 @@ const BUILDINGS := {
 		"desc": "마을의 중심. 무너진 건물 1층에 난로를 놓았다. 레벨이 곧 마을 등급이고, 올리면 땅이 넓어지고 본관이 조금씩 고쳐진다.",
 		"buildable": false,
 		"size": 3,
+		"store": {"food": 150, "water": 150, "scrap": 200, "fuel": 100, "wood": 150},
 		"cost": {"scrap": 60, "fuel": 20, "wood": 30},
 		"growth": 1.45,   # 10단계(본관을 다 고친 모습)까지 한두 달이면 닿게. 1.8 이면 10단계에 고철 12,000 이 든다
 		"slots": 0,
@@ -406,6 +408,7 @@ const BUILDINGS := {
 		"desc": "식량을 기른다. 물을 조금 쓴다.",
 		"buildable": true,
 		"size": 2,
+		"store": {"food": 120},
 		"cost": {"scrap": 20, "wood": 15},
 		"growth": 1.6,
 		"slots": 2,
@@ -429,6 +432,7 @@ const BUILDINGS := {
 		"needs_rain": true,
 		"buildable": true,
 		"size": 2,
+		"store": {"water": 150},
 		"cost": {"scrap": 30},
 		"growth": 1.6,
 		"slots": 2,
@@ -439,6 +443,7 @@ const BUILDINGS := {
 		"desc": "물고기를 잡아 말린다. 물을 쓰지 않고 비가 안 와도 된다. 연못이나 강 바로 옆에만 지을 수 있다.",
 		"buildable": true,
 		"size": 2,
+		"store": {"food": 80},
 		"cost": {"scrap": 15, "wood": 25},
 		"growth": 1.6,
 		"slots": 1,
@@ -450,6 +455,7 @@ const BUILDINGS := {
 		"desc": "남는 식량과 물로 따뜻한 밥을 지어 나눈다. 밥을 먹는 동안 모두 더 빨리 회복하고 일도 조금 잘한다. 식량과 물이 하루 반치 넘게 있을 때만 짓는다.",
 		"buildable": true,
 		"size": 2,
+		"store": {"food": 60, "water": 60},
 		"cost": {"scrap": 30, "wood": 25},
 		"growth": 1.0,
 		"max_level": 1,
@@ -462,6 +468,7 @@ const BUILDINGS := {
 		"desc": "묘목을 심어 나무로 기른다. 마을 땅에 벨 나무가 없으면 나무꾼이 여기서 제 속도로 벤다. 물을 조금 쓴다. 나무가 셋 자라 있으면 쉰다.",
 		"buildable": true,
 		"size": 2,
+		"store": {"wood": 60},
 		"cost": {"scrap": 20, "wood": 15},
 		"growth": 1.6,
 		"slots": 1,
@@ -473,6 +480,7 @@ const BUILDINGS := {
 		"desc": "폐허에서 쓸 만한 고철을 골라낸다.",
 		"buildable": true,
 		"size": 3,
+		"store": {"scrap": 250},
 		"cost": {"scrap": 25, "wood": 10},
 		"growth": 1.6,
 		"slots": 2,
@@ -483,6 +491,7 @@ const BUILDINGS := {
 		"desc": "나무꾼이 가져온 목재를 패서 난로에 넣을 연료로 만든다. 목재가 없으면 쉰다.",
 		"buildable": true,
 		"size": 2,
+		"store": {"wood": 120, "fuel": 80},
 		"cost": {"scrap": 15, "wood": 15},
 		"growth": 1.6,
 		"slots": 2,
@@ -513,10 +522,11 @@ const BUILDINGS := {
 	},
 	"crate": {
 		"name": "나무 상자",
-		"desc": "쌓아 두면 마을이 그럴듯해 보인다.",
+		"desc": "고철과 목재를 조금 더 쌓아 둘 수 있다. 여럿 놓으면 그만큼 늘어난다.",
 		"buildable": true,
 		"size": 1,
-		"cost": {"wood": 4},
+		"store": {"scrap": 30, "wood": 30},
+		"cost": {"wood": 8},
 		"growth": 1.0,
 		"max_level": 1,
 		"slots": 0,
@@ -798,6 +808,15 @@ const STAGE_LEVELS: Array[int] = [3, 6]   # 이 레벨에서 2단계, 3단계 �
 
 static func building_stage(level: int) -> int:
 	return 1 if level < STAGE_LEVELS[0] else (2 if level < STAGE_LEVELS[1] else 3)
+
+
+## 그 건물이 쌓아 둘 수 있는 양 (레벨에 비례)
+static func storage(type: String, level: int) -> Dictionary:
+	var out := {}
+	var base: Dictionary = BUILDINGS[type].get("store", {})
+	for k: String in base:
+		out[k] = int(base[k]) * maxi(level, 1)
+	return out
 
 
 static func max_level(type: String) -> int:
