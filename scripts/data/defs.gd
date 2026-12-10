@@ -447,7 +447,7 @@ const BUILDINGS := {
 	},
 	"kitchen": {
 		"name": "공동 부엌",
-		"desc": "남는 식량과 물로 따뜻한 밥을 지어 나눈다. 밥을 먹는 동안 모두 더 빨리 회복하고 일도 조금 잘한다. 식량과 물이 이틀치 넘게 있을 때만 짓는다.",
+		"desc": "남는 식량과 물로 따뜻한 밥을 지어 나눈다. 밥을 먹는 동안 모두 더 빨리 회복하고 일도 조금 잘한다. 식량과 물이 하루 반치 넘게 있을 때만 짓는다.",
 		"buildable": true,
 		"size": 2,
 		"cost": {"scrap": 30, "wood": 25},
@@ -668,7 +668,7 @@ const GEAR := {
 }
 const GEAR_ORDER: Array[String] = ["backpack", "boots", "tools", "medicine"]
 ## 약초밭에서 일꾼 한 명이 약 하나를 만드는 데 걸리는 시간(초, 게임 하루 반)과 약초밭이 쌓아 두는 약의 수
-const MEAL_DAYS := 2.0      # 식량과 물이 이만큼(며칠치) 넘게 있어야 밥을 짓는다
+const MEAL_DAYS := 1.5      # 식량과 물이 이만큼(며칠치) 넘게 있어야 밥을 짓는다
 const MEAL_RECOVER := 1.5   # 밥을 먹는 동안 건강 회복 배수
 const MEAL_WORK := 0.1      # 밥을 먹는 동안 일 능률 덧셈
 const NURSERY_SECONDS := 60.0   # 일꾼 한 명이 나무 한 그루를 길러 내는 시간 (나무꾼 한 명이 베는 시간과 같다)

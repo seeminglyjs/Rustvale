@@ -29,6 +29,8 @@ const NEED_RUNWAY := 720.0
 const REASSIGN_SECONDS := 60.0
 ## 식량·물은 이만큼(며칠치) 쌓이면 더 모으지 않는다. 연료는 목재를 써서 만드니 더 적게.
 const STOCK_DAYS := 3.0
+## 식량은 날씨를 타지 않고 꾸준히 나오니 이틀치면 된다 (물은 비가 올 때만 모이니 사흘치를 둔다)
+const STOCK_DAYS_FOOD := 2.0
 const STOCK_DAYS_MADE := 1.5
 ## 고철은 먹어 없어지지 않아서 "며칠치"가 없다. 일손을 나눌 때는 이만큼을 하루치로 쳐서 다른 일과 견준다
 ## (전에는 늘 맨 뒤로 밀려, 약초밭·식림지가 있으면 고철 작업장에 사람이 한 번도 붙지 않았다).
@@ -907,7 +909,14 @@ func _stocked(id: int) -> bool:
 	var days := _stock_days(id)
 	if def.get("produce", {}).has("scrap"):
 		return false   # 고철은 쌓아 둘수록 좋다: 다른 것이 다 넉넉하면 여기로 온다
-	return days < INF and days >= (STOCK_DAYS_MADE if not def.get("consume", {}).is_empty() and def["produce"].has("fuel") else STOCK_DAYS)
+	if days == INF:
+		return false
+	if not def.get("consume", {}).is_empty() and def["produce"].has("fuel"):
+		return days >= STOCK_DAYS_MADE
+	for k: String in def.get("produce", {}):
+		if stock_days(k) < (STOCK_DAYS_FOOD if k == "food" else STOCK_DAYS):
+			return false
+	return true
 
 
 ## 자원 하나가 지금 며칠치 쌓여 있는지. 줄지 않는 자원이면 아주 큰 값.
@@ -923,7 +932,7 @@ func _stock_days(id: int) -> float:
 		# (전에는 약이 없으면 늘 맨 앞이라, 약초밭이 텃밭보다 일손을 많이 가져갔다).
 		return float(gear_count(Defs.BUILDINGS[buildings[id]["type"]]["makes_gear"])) + (0.0 if _someone_needs_medicine() else HERB_IDLE_DAYS)
 	if Defs.BUILDINGS[buildings[id]["type"]].get("meal", false):
-		return Defs.MEAL_DAYS   # 먹고 마실 것이 이틀치를 넘으면 그다음은 밥 짓기
+		return Defs.MEAL_DAYS   # 먹고 마실 것이 하루 반치를 넘으면 그다음은 밥 짓기
 	if Defs.BUILDINGS[buildings[id]["type"]].get("grows_trees", false):
 		return 1.0 + nursery_trees   # 먹고 마실 것이 하루치를 넘으면 나무를 기른다
 	var days := INF
