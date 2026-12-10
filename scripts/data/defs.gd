@@ -427,6 +427,17 @@ const BUILDINGS := {
 		"slots": 2,
 		"produce": {"water": 0.17},
 	},
+	"fishing_spot": {
+		"name": "낚시터",
+		"desc": "물고기를 잡아 말린다. 물을 쓰지 않고 비가 안 와도 된다. 연못이나 강 바로 옆에만 지을 수 있다.",
+		"buildable": true,
+		"size": 2,
+		"cost": {"scrap": 15, "wood": 25},
+		"growth": 1.6,
+		"slots": 1,
+		"produce": {"food": 0.1},
+		"needs_shore": true,
+	},
 	"scrapyard": {
 		"name": "고철 작업장",
 		"desc": "폐허에서 쓸 만한 고철을 골라낸다.",
@@ -550,12 +561,12 @@ const BUILDINGS := {
 ## 건축 메뉴의 종류별 탭과 그 안의 건물 순서
 const BUILD_CATEGORIES: Array[Dictionary] = [
 	{"id": "living", "name": "주거", "types": ["shelter"]},
-	{"id": "production", "name": "생산", "types": ["garden", "water_collector", "scrapyard", "woodpile", "herb_garden"]},
+	{"id": "production", "name": "생산", "types": ["garden", "fishing_spot", "water_collector", "scrapyard", "woodpile", "herb_garden"]},
 	{"id": "decor", "name": "꾸미기", "types": ["path", "lamp", "crate"]},
 ]
 
 ## 자동 배치 순서. 한 바퀴에 한 명씩 돌아가며 채운다.
-const JOB_PRIORITY: Array[String] = ["water_collector", "garden", "woodpile", "herb_garden", "scrapyard"]
+const JOB_PRIORITY: Array[String] = ["water_collector", "garden", "fishing_spot", "woodpile", "herb_garden", "scrapyard"]
 
 # --- 원정 ---------------------------------------------------------------------
 
