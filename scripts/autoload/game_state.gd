@@ -33,6 +33,7 @@ const STOCK_DAYS_MADE := 1.5
 ## 고철은 먹어 없어지지 않아서 "며칠치"가 없다. 일손을 나눌 때는 이만큼을 하루치로 쳐서 다른 일과 견준다
 ## (전에는 늘 맨 뒤로 밀려, 약초밭·식림지가 있으면 고철 작업장에 사람이 한 번도 붙지 않았다).
 const SCRAP_DAY := 50.0
+const HERB_IDLE_DAYS := 2.0
 ## 나무꾼은 목재가 이만큼은 쌓여 있어야 다른 일을 도우러 간다
 const HELP_WOOD_STOCK := 40.0
 
@@ -890,7 +891,9 @@ func stock_days(k: String) -> float:
 ## 그 건물이 만드는 것이 지금 며칠치 쌓여 있는지 (여러 가지를 만들면 가장 적은 것). 쓰이지 않는 것만 만들면 아주 큰 값.
 func _stock_days(id: int) -> float:
 	if Defs.BUILDINGS[buildings[id]["type"]].has("makes_gear"):
-		return float(gear_count(Defs.BUILDINGS[buildings[id]["type"]]["makes_gear"]))   # 약 하나를 하루치로 친다
+		# 약 하나를 하루치로 친다. 지금 약이 필요한 사람이 없으면 미리 쌓아 두는 일이라 이틀치만큼 뒤로 미룬다
+		# (전에는 약이 없으면 늘 맨 앞이라, 약초밭이 텃밭보다 일손을 많이 가져갔다).
+		return float(gear_count(Defs.BUILDINGS[buildings[id]["type"]]["makes_gear"])) + (0.0 if _someone_needs_medicine() else HERB_IDLE_DAYS)
 	if Defs.BUILDINGS[buildings[id]["type"]].get("meal", false):
 		return Defs.MEAL_DAYS   # 먹고 마실 것이 이틀치를 넘으면 그다음은 밥 짓기
 	if Defs.BUILDINGS[buildings[id]["type"]].get("grows_trees", false):
@@ -899,6 +902,14 @@ func _stock_days(id: int) -> float:
 	for k: String in Defs.BUILDINGS[buildings[id]["type"]].get("produce", {}):
 		days = minf(days, float(res.get(k, 0.0)) / SCRAP_DAY if k == "scrap" else stock_days(k))
 	return days
+
+
+## 병났거나, 아프거나, 앓아누운 사람이 마을에 있는지 (약이 바로 쓰일 사람)
+func _someone_needs_medicine() -> bool:
+	for s in survivors:
+		if not s.get("away", false) and (s.get("ill", false) or s.get("sick", false) or health(s) < Defs.HEALTH_ILL):
+			return true
+	return false
 
 
 ## 지금 쌓아 둔 양으로 버티는 시간(초). 줄지 않으면 아주 큰 값.
