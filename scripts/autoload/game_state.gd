@@ -915,6 +915,8 @@ func health_of(s: Dictionary) -> Array:
 		why.append("굶주림")
 	if not fire_lit:
 		why.append("추위에 떪")
+	if s.get("ill", false):
+		why.append("병남")
 	if not why.is_empty():
 		text += " · " + ", ".join(why)
 	elif hp < 100.0:
@@ -1011,6 +1013,7 @@ func give_medicine(index: int) -> bool:
 	var s: Dictionary = survivors[index]
 	gear["medicine"] = gear_count("medicine") - 1
 	s["health"] = minf(health(s) + Defs.MEDICINE_HEAL, 100.0)
+	s["ill"] = false
 	if s.get("sick", false) and health(s) >= Defs.HEALTH_BACK:
 		s["sick"] = false
 		_notice("%s이(가) 약을 먹고 자리에서 일어났습니다." % s["name"])
@@ -1044,7 +1047,15 @@ func _tick_health(seconds: float) -> void:
 			# 굶주림·목마름·추위만으로는 앓아눕기 직전까지만 깎인다 (다치거나 원정까지 겹쳐야 눕는다)
 			s["health"] = maxf(health(s) - loss * seconds, minf(health(s), Defs.HEALTH_SICK))
 		else:
-			s["health"] = minf(health(s) + Defs.HEALTH_RECOVER * (2.0 if s.get("sick", false) else 1.0) * meal * seconds, 100.0)
+			var slow := Defs.ILLNESS_RECOVER if s.get("ill", false) else 1.0
+			s["health"] = minf(health(s) + Defs.HEALTH_RECOVER * (2.0 if s.get("sick", false) else 1.0) * meal * slow * seconds, 100.0)
+			if s.get("ill", false) and health(s) >= Defs.HEALTH_TIRED:
+				s["ill"] = false
+				_notice("%s의 병이 나았습니다." % s["name"])
+			elif not s.get("ill", false) and randf() < Defs.ILLNESS_PER_DAY * (2.0 if is_raining() else 1.0) * seconds / SECONDS_PER_DAY:
+				s["ill"] = true
+				_hurt(s, Defs.ILLNESS_HEALTH)
+				_notice("%s이(가) 병이 났습니다. 약을 주면 바로 낫습니다." % s["name"])
 		if not s.get("sick", false) and health(s) < Defs.HEALTH_SICK and _able_count() > 1:
 			# 마지막 한 사람은 아파도 눕지 않는다 (모두 누우면 마을이 다시 일어설 수 없다)
 			s["sick"] = true
@@ -1425,6 +1436,7 @@ func load_game() -> bool:
 		loaded["progress"] = float(s.get("progress", 0.0))
 		loaded["health"] = clampf(float(s.get("health", 100.0)), 0.0, 100.0)
 		loaded["sick"] = bool(s.get("sick", false))
+		loaded["ill"] = bool(s.get("ill", false))
 		for role: String in s.get("xp", {}):
 			if Defs.ROLES.has(role):
 				loaded["xp"][role] = float(s["xp"][role])

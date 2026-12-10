@@ -180,6 +180,11 @@ const HEALTH_ILL_WORK := 0.7
 const INJURY_CHANCE := 0.012
 const INJURY_HEALTH := 12.0
 const EXPEDITION_WEAR := 8.0
+## 병: 마을에 있는 사람은 하루에 이 확률로 병이 난다(비가 오는 동안은 두 배). 건강이 뚝 떨어지고,
+## 다 나을(지치지 않을) 때까지 저절로 낫는 속도가 느리다. 약을 주면 바로 낫는다.
+const ILLNESS_PER_DAY := 0.08
+const ILLNESS_HEALTH := 45.0
+const ILLNESS_RECOVER := 0.25
 const PENALTY_NO_FIRE := 0.5
 const PENALTY_STARVING := 0.6
 
