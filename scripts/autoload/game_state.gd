@@ -9,6 +9,8 @@ signal changed
 signal notice(text: String)
 
 const SAVE_PATH := "user://save.json"
+## 바로 앞의 저장 (저장 파일이 깨졌을 때 여기서 읽는다)
+const BACKUP_PATH := "user://save.bak.json"
 const SAVE_VERSION := 3
 const TICK_SECONDS := 1.0
 const OFFLINE_STEP_SECONDS := 10.0
@@ -1844,23 +1846,53 @@ func save_game() -> void:
 		"decisions": decisions,
 		"event_timer": _event_timer,
 	}
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	# 임시 파일에 다 쓴 뒤에 바꿔 넣는다: 쓰는 도중에 꺼져도 저장 파일이 반쯤 쓰인 채로 남지 않는다.
+	var tmp := SAVE_PATH + ".tmp"
+	var file := FileAccess.open(tmp, FileAccess.WRITE)
 	if file == null:
 		push_error("저장 실패: %s" % error_string(FileAccess.get_open_error()))
 		return
 	file.store_string(JSON.stringify(data, "\t"))
+	file.close()
+	var dir := DirAccess.open("user://")
+	if _read_save(SAVE_PATH) != null:
+		dir.copy(SAVE_PATH, BACKUP_PATH)   # 읽을 수 있는 직전 저장을 하나 남겨 둔다
+	var err := dir.rename(tmp, SAVE_PATH)
+	if err != OK:
+		push_error("저장 실패: %s" % error_string(err))
+
+
+## 저장 파일을 읽어 Dictionary 로. 없거나 읽을 수 없으면 null.
+func _read_save(path: String) -> Variant:
+	if not FileAccess.file_exists(path):
+		return null
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return data if typeof(data) == TYPE_DICTIONARY and data.has("version") else null
+
+
+## 읽지 못한 저장 파일을 지우지 않고 옆에 남겨 둔다 (새 게임이 덮어쓰기 전에).
+func _keep_aside(why: String) -> void:
+	var kept := "user://save_%s_%d.json" % [why, int(Time.get_unix_time_from_system())]
+	DirAccess.open("user://").copy(SAVE_PATH, kept)
+	push_warning("저장 파일을 읽지 못해 %s 에 남겨 두었습니다." % kept)
 
 
 ## 저장 파일을 읽어 상태를 채운다. 없거나 읽을 수 없는 형식이면 false.
+## 저장 파일이 깨졌으면 바로 앞의 저장(save.bak.json)을 읽는다. 못 읽은 파일은 지우지 않고 옆에 남긴다.
 ## 버전 2(가로 한 줄 칸) 세이브는 건물과 레벨을 살려 격자 위에 다시 놓는다.
 func load_game() -> bool:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return false
-	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
-	if typeof(data) != TYPE_DICTIONARY:
-		return false
+	var data = _read_save(SAVE_PATH)
+	if data == null:
+		_keep_aside("broken")
+		data = _read_save(BACKUP_PATH)   # 깨졌으면 바로 앞의 저장으로
+		if data == null:
+			return false
+		push_warning("저장 파일이 깨져 바로 앞의 저장을 불러옵니다.")
 	var version := int(data.get("version", 0))
 	if version != SAVE_VERSION and version != 2:
+		_keep_aside("v%d" % version)   # 다른 판의 게임에서 쓰던 것: 새로 시작하되 지우지는 않는다
 		push_warning("세이브 형식이 달라 새로 시작합니다.")
 		return false
 
