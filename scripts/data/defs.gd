@@ -691,14 +691,18 @@ const EXPEDITIONS := {
 }
 const EXPEDITION_ORDER: Array[String] = ["junkyard", "mart", "clinic", "site", "outdoor", "police"]
 
-## 장비. 누구에게 줄지 고르지 않아도 가진 만큼 알아서 쓴다.
+## 장비. slot 이 있는 것은 생존자의 장비 칸에 끼워야 효과가 있다 (한 칸에 하나). 약은 쓰면 없어지는 것이라 칸이 없다.
+## who: 알아서 나눠 줄 때 받는 사람 (scout 원정대, work 원정대가 아닌 사람)
 const GEAR := {
-	"backpack": {"name": "배낭", "desc": "원정에 메고 가면 그 사람이 가져오는 양 +20%"},
-	"boots": {"name": "튼튼한 신발", "desc": "원정대 모두가 신으면 걸리는 시간 -20%"},
-	"tools": {"name": "연장 세트", "desc": "마을 생산 +5% (5개까지)"},
+	"backpack": {"name": "배낭", "slot": "bag", "who": "scout", "desc": "원정에서 멘 사람이 가져오는 양 +20%"},
+	"boots": {"name": "튼튼한 신발", "slot": "clothes", "who": "scout", "desc": "원정에서 신은 사람은 다칠 확률이 절반. 원정대가 모두 신으면 걸리는 시간 -20%"},
+	"tools": {"name": "연장 세트", "slot": "tool", "who": "work", "desc": "가진 사람의 일 능률 +20% (마을 일)"},
 	"medicine": {"name": "약", "desc": "생존자 메뉴에서 아픈 사람에게 주면 건강 +45. 앓아누운 사람은 바로 일어난다. 쓰면 없어진다"},
 }
 const GEAR_ORDER: Array[String] = ["backpack", "boots", "tools", "medicine"]
+## 생존자의 장비 칸
+const GEAR_SLOTS := {"tool": "도구", "clothes": "옷·신발", "bag": "가방"}
+const GEAR_SLOT_ORDER: Array[String] = ["tool", "clothes", "bag"]
 ## 약초밭에서 일꾼 한 명이 약 하나를 만드는 데 걸리는 시간(초, 게임 하루 반)과 약초밭이 쌓아 두는 약의 수
 const MEAL_DAYS := 1.5      # 식량과 물이 이만큼(며칠치) 넘게 있어야 밥을 짓는다
 const MEAL_RECOVER := 1.5   # 밥을 먹는 동안 건강 회복 배수
@@ -711,8 +715,8 @@ const HERB_STOCK := 3
 const MEDICINE_HEAL := 45.0
 const BACKPACK_BONUS := 0.2
 const BOOTS_BONUS := 0.2
-const TOOLS_BONUS := 0.05
-const TOOLS_MAX := 5
+const BOOTS_INJURY := 0.5   # 신발을 신은 원정대원이 다칠 확률 배수
+const TOOLS_BONUS := 0.2    # 연장 세트를 가진 사람의 일 능률 덧셈
 
 
 static func format_gear(g: Dictionary) -> String:
