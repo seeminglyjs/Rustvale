@@ -11,3 +11,22 @@
   1. 4배 이상 확대해서 돌·나무·쇠 같은 재질의 결이 살아 있는지, 밋밋하거나 뭉개지지 않았는지 보고,
   2. 나무·건물·사람 옆에 놓아 크기와 색·질감이 따로 놀지 않는지 보고,
   3. 게임 화면에 넣어 확인한 뒤에 끝낸다.
+
+## 작업 진행
+
+- **점검 후 이상이 없으면 묻지 말고 올린다.** 작업이 끝나면 먼저 점검(시뮬레이션, 게임 화면 확인, 그림은 위의 질감 점검)하고,
+  이상이 없으면 커밋·푸시·PR 까지 묻지 않고 진행한다. 이상이 있거나 확인하지 못한 것이 있으면 올리기 전에 먼저 알린다.
+- main 에 직접 올리지 않는다. 브랜치를 만들고 PR 을 거친다.
+- 커밋과 PR 에 Claude 공동 작성자·생성 표시를 넣지 않는다.
+- 게임 창을 띄워 시험하거나 시연할 때는 서브 모니터에서 한다: `godot --path . -- --screen=sub`
+- 시험할 때는 저장 파일(`%APPDATA%\Godot\app_userdata\Rustvale\save.json`)을 앞뒤로 지워 새 게임으로 확인한다.
+
+## 에셋 라이선스
+
+- cuddle bug "Apocalypse Asset Pack" 은 재배포 금지다. 원본(`assets/source/cuddle-bug-apocalypse/`)과
+  가공한 사람 그림(`assets/sprites/person_*.png`), `docs/preview_people_sheet.png` 는 커밋하지 않는다 (.gitignore 에 있음).
+
+## 그림 다시 만들기
+
+- 스프라이트: `python -I tools/build_sprites.py` → `godot --path . --import`
+- 설계 문서는 `docs/GDD.md`. 규칙이나 수치를 바꾸면 같이 고친다.
