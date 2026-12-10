@@ -362,8 +362,8 @@ func _on_state_changed() -> void:
 
 func _refresh_hud() -> void:
 	var gs := GameState
-	var head := "[color=#%s]%d일차[/color] · 생존자 %d/%d" % [
-		COL_ACCENT.to_html(false), gs.get_day(), gs.survivors.size(), gs.capacity()]
+	var head := "[color=#%s]%d일차 %02d시[/color]%s · 생존자 %d/%d" % [
+		COL_ACCENT.to_html(false), gs.get_day(), int(gs.hour()), " 밤" if gs.is_night() else "", gs.survivors.size(), gs.capacity()]
 	head += " · [color=#7fb4d8]비[/color]" if gs.is_raining() else " · 맑음"
 	if not gs.fire_lit:
 		head += " [color=#%s]불 꺼짐[/color]" % COL_BAD.to_html(false)
@@ -522,6 +522,7 @@ func _open_nav_menu() -> void:
 		["건축 (B)", _open_build_menu],
 		[expedition, _open_expedition_panel],
 		["생존자", _open_survivors_panel],
+		["개량 (광물)", _open_upgrades_panel],
 		["설정", _open_menu_panel],
 		["띠 접기 (H)", set_collapsed.bind(true)],
 	]:
@@ -665,6 +666,8 @@ func _refresh_panel() -> void:
 			_refresh_expedition_panel()
 		"survivors":
 			_refresh_survivors_panel()
+		"upgrades":
+			_refresh_upgrades_panel()
 		"build":
 			var cards: Dictionary = _panel_refs["cards"]
 			for type: String in cards:
@@ -686,9 +689,9 @@ func _refresh_building_panel() -> void:
 	var lines: PackedStringArray = []
 	if type == "campfire":
 		lines.append("마을 등급 %d" % level)
-		lines.append("연료 소모 %.1f/분" % ((Defs.CAMPFIRE_FUEL_BASE + Defs.CAMPFIRE_FUEL_PER_LEVEL * (level - 1)) * 60.0))
+		lines.append("연료 소모 %.1f/분" % (gs.fire_fuel() * 60.0))
 		lines.append("주변 수색: 고철 %.1f/분" % (Defs.CAMPFIRE_SCRAP_PER_LEVEL * level * gs.efficiency * 60.0))
-		lines.append("불이 타는 중" if gs.fire_lit else "불이 꺼짐 — 생산 효율 절반")
+		lines.append(("통나무를 그대로 태우는 중 (목재가 두 배로 듦)" if gs.burning_wood else "불이 타는 중") if gs.fire_lit else "불이 꺼짐 — 생산 효율 절반")
 	var cap := Defs.capacity(type, level)
 	if cap > 0:
 		lines.append("수용 %d명" % cap)
@@ -874,6 +877,46 @@ func _refresh_survivors_panel() -> void:
 		sig.append("%s:%s:%d:%s" % [s["name"], gs.role_of(s), gs.role_level(s), s["away"]])
 	if "|".join(sig) != _panel_refs.get("signature", ""):
 		_open_survivors_panel.call_deferred()
+
+
+## 개량 패널: 희귀 광물과 자원을 들여 연장·시설을 고친다.
+func _open_upgrades_panel() -> void:
+	var box := _new_panel("upgrades", "개량", _nav_x("upgrades"))
+	box.add_child(_label("광부와 원정대가 찾은 희귀 광물로 연장과 시설을 고칩니다. 효과는 계속 남습니다.", COL_TEXT_DIM, 12))
+	var have := _label("", COL_GOOD, 12)
+	box.add_child(have)
+	_panel_refs["have"] = have
+	var buttons := {}
+	for id: String in Defs.UPGRADE_ORDER:
+		var b := _panel_button("", GameState.buy_upgrade.bind(id))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		box.add_child(b)
+		buttons[id] = b
+	_panel_refs["upgrades"] = buttons
+	_refresh_upgrades_panel()
+
+
+func _refresh_upgrades_panel() -> void:
+	var gs := GameState
+	var have: Label = _panel_refs["have"]
+	have.text = "가진 광물: %s" % (Defs.format_minerals(gs.minerals) if not gs.minerals.is_empty() else "없음")
+	var buttons: Dictionary = _panel_refs["upgrades"]
+	for id: String in buttons:
+		var def: Dictionary = Defs.UPGRADES[id]
+		var level := gs.upgrade_level(id)
+		var b: Button = buttons[id]
+		var text := "%s  %d/%d단계
+" % [def["name"], level, def["max"]]
+		text += "지금: " + String(def["desc"]) % int(round(gs.upgrade_bonus(id) * 100.0))
+		if level < int(def["max"]):
+			var cost := Defs.upgrade_cost(id, level)
+			text += "
+다음 단계: %s %d, %s" % [Defs.MINERALS[cost["mineral"]]["name"], cost["count"], Defs.format_cost(cost["res"])]
+		var why := gs.upgrade_blocker(id)
+		if why != "" and level < int(def["max"]):
+			text += "  — %s" % why
+		b.text = text
+		b.disabled = why != ""
 
 
 func _open_menu_panel() -> void:

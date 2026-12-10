@@ -124,6 +124,11 @@ func _add_layer(draw_func: Callable) -> Node2D:
 
 func _process(delta: float) -> void:
 	_time += delta
+	# 밤에는 땅과 건물을 푸르스름하게 어둡게 한다 (글자와 비는 그대로)
+	var tint := Color.WHITE.lerp(Color(0.46, 0.52, 0.78), GameState.darkness())
+	_back.modulate = tint
+	_main.modulate = tint
+	_front.modulate = tint
 	_main.queue_redraw()
 	_overlay.queue_redraw()
 

@@ -14,12 +14,19 @@ const TICK_SECONDS := 1.0
 const OFFLINE_STEP_SECONDS := 10.0
 const AUTOSAVE_SECONDS := 30.0
 const MAX_OFFLINE_SECONDS := 8.0 * 60.0 * 60.0
-## 게임 속 하루의 길이(초). 5분 = 1일.
-const SECONDS_PER_DAY := 300.0
+## 게임 속 하루의 길이(초). 실제 24분 = 1일, 즉 게임 1시간 = 실제 1분.
+const SECONDS_PER_DAY := 1440.0
+## 하루는 아침 이 시각에 시작한다. 밤은 NIGHT_FROM 시부터 다음 날 시작까지.
+const DAY_START_HOUR := 6.0
+const NIGHT_FROM := 22.0
 ## 오프라인 요약을 보여 줄 최소 시간(초)
 const SUMMARY_MIN_SECONDS := 60.0
 ## 자동 배치가 "넉넉하다"고 보는 생존 자원 순변화(초당). 이보다 낮으면 그 자원부터 채운다.
 const NEED_MARGIN := 0.005
+## 쌓아 둔 양이 이 시간(초)을 버티면 그 자원은 급하지 않다고 본다 (반나절)
+const NEED_RUNWAY := 720.0
+## 일꾼 배치를 다시 살피는 간격(초): 쌓인 양에 따라 급한 일이 바뀐다
+const REASSIGN_SECONDS := 60.0
 
 var res: Dictionary = {}
 ## [{ "name": String, "job": int(건물 id, -1이면 쉬는 중), "joined": float(합류한 elapsed),
@@ -35,6 +42,9 @@ var elapsed: float = 0.0
 var rates: Dictionary = {}
 var efficiency: float = 1.0
 var fire_lit: bool = true
+## 연료가 떨어져 난로에 목재를 그대로 넣고 있는지
+var burning_wood: bool = false
+var _reassign_timer := 0.0
 var starving: bool = false
 
 ## 다시 켰을 때 꺼져 있던 동안의 요약. 없으면 빈 Dictionary.
@@ -50,6 +60,8 @@ var reports: Array[Dictionary] = []
 var gear: Dictionary = {}
 ## 가진 희귀 광물: id → 개수 (Defs.MINERALS)
 var minerals: Dictionary = {}
+## 광물로 한 개량: id → 단계 (Defs.UPGRADES)
+var upgrades: Dictionary = {}
 
 ## 이번 계산 구간에서 비가 온 시간의 비율 (0~1)
 var _rain_share := 1.0
@@ -101,6 +113,7 @@ func _notification(what: int) -> void:
 func new_game() -> void:
 	res = {"food": 20.0, "water": 20.0, "scrap": 35.0, "fuel": 15.0, "wood": 15.0}
 	minerals = {}
+	upgrades = {}
 	buildings = {}
 	_occupied = {}
 	_next_id = 1
@@ -157,6 +170,26 @@ func _claim_wild(old_level: int, clear_around := Vector2i(-10000, -10000)) -> vo
 
 func get_day() -> int:
 	return int(elapsed / SECONDS_PER_DAY) + 1
+
+
+## 지금 시각 (0~24)
+func hour() -> float:
+	return fposmod(DAY_START_HOUR + elapsed / (SECONDS_PER_DAY / 24.0), 24.0)
+
+
+func is_night() -> bool:
+	var h := hour()
+	return h >= NIGHT_FROM or h < DAY_START_HOUR
+
+
+## 화면을 어둡게 할 정도 (0 낮 ~ 1 한밤). 해 질 녘과 새벽 한 시간 동안 서서히 바뀐다.
+func darkness() -> float:
+	var h := hour()
+	if h >= NIGHT_FROM - 1.0:
+		return clampf(h - (NIGHT_FROM - 1.0), 0.0, 1.0)
+	if h < DAY_START_HOUR:
+		return clampf(DAY_START_HOUR - h, 0.0, 1.0)
+	return 0.0
 
 
 func campfire_level() -> int:
@@ -375,7 +408,7 @@ func _tick_roles(seconds: float) -> void:
 			continue
 		var type := "tree" if role == "lumberjack" else "rock"
 		var need := Defs.CHOP_SECONDS if role == "lumberjack" else Defs.MINE_SECONDS
-		s["progress"] = float(s["progress"]) + seconds * _haul * efficiency
+		s["progress"] = float(s["progress"]) + seconds * _haul * efficiency * _gather_speed(role)
 		while true:
 			var target := _nearest_of(type)
 			var cost := need if target >= 0 else need / Defs.EDGE_SPEED
@@ -386,7 +419,7 @@ func _tick_roles(seconds: float) -> void:
 				buildings.erase(target)
 				_rebuild_occupied()
 				removed = true
-			if role == "miner" and randf() < Defs.ORE_CHANCE_PER_LEVEL * (role_level(s) - 1):
+			if role == "miner" and randf() < Defs.ORE_CHANCE_PER_LEVEL * (role_level(s) - 1) + upgrade_bonus("drill"):
 				var found_id := Defs.roll_mineral()
 				minerals[found_id] = int(minerals.get(found_id, 0)) + 1
 				_notice("%s이(가) 잔해 속에서 %s을(를) 찾았습니다!" % [s["name"], Defs.MINERALS[found_id]["name"]])
@@ -412,6 +445,55 @@ func can_afford(cost: Dictionary) -> bool:
 		if res.get(k, 0.0) < float(cost[k]):
 			return false
 	return true
+
+
+# --- 개량 ------------------------------------------------------------------
+
+func upgrade_level(id: String) -> int:
+	return int(upgrades.get(id, 0))
+
+
+## 그 개량이 지금 주는 효과 (단계 x 단계당 양). 예: 도끼 2단계 = 0.4
+func upgrade_bonus(id: String) -> float:
+	return float(Defs.UPGRADES[id]["per_level"]) * upgrade_level(id)
+
+
+## 한 단계 올릴 수 없는 이유. 올릴 수 있으면 "".
+func upgrade_blocker(id: String) -> String:
+	var level := upgrade_level(id)
+	if level >= int(Defs.UPGRADES[id]["max"]):
+		return "최고 단계"
+	var cost := Defs.upgrade_cost(id, level)
+	if int(minerals.get(cost["mineral"], 0)) < int(cost["count"]):
+		return "%s 부족" % Defs.MINERALS[cost["mineral"]]["name"]
+	if not can_afford(cost["res"]):
+		return "자원 부족"
+	return ""
+
+
+func buy_upgrade(id: String) -> bool:
+	if not Defs.UPGRADES.has(id) or upgrade_blocker(id) != "":
+		return false
+	var cost := Defs.upgrade_cost(id, upgrade_level(id))
+	_pay(cost["res"])
+	minerals[cost["mineral"]] = int(minerals.get(cost["mineral"], 0)) - int(cost["count"])
+	if int(minerals[cost["mineral"]]) <= 0:
+		minerals.erase(cost["mineral"])
+	upgrades[id] = upgrade_level(id) + 1
+	assign_jobs()
+	_after_action()
+	notice.emit("%s %d단계" % [Defs.UPGRADES[id]["name"], upgrade_level(id)])
+	return true
+
+
+## 난로가 초당 태우는 연료 (단열 개량 반영)
+func fire_fuel() -> float:
+	return (Defs.CAMPFIRE_FUEL_BASE + Defs.CAMPFIRE_FUEL_PER_LEVEL * (campfire_level() - 1)) * (1.0 - upgrade_bonus("stove")) * (Defs.NIGHT_FUEL if is_night() else 1.0)
+
+
+## 나무꾼·광부의 도구 개량 배수
+func _gather_speed(role: String) -> float:
+	return 1.0 + upgrade_bonus("axe" if role == "lumberjack" else "pick")
 
 
 # --- 행동 ------------------------------------------------------------------
@@ -556,18 +638,22 @@ func assign_jobs() -> void:
 	var net := {"food": 0.0, "water": 0.0, "fuel": 0.0}
 	for k: String in Defs.SURVIVOR_UPKEEP:
 		net[k] -= float(Defs.SURVIVOR_UPKEEP[k]) * present_count()
-	net["fuel"] -= Defs.CAMPFIRE_FUEL_BASE + Defs.CAMPFIRE_FUEL_PER_LEVEL * (campfire_level() - 1)
+	net["fuel"] -= fire_fuel()
 
 	var assigned := {}
 	for s in survivors:
 		if s.get("away", false) or role_of(s) != "worker":
 			continue  # 건물 일자리는 일꾼만 맡는다
 		var target := -1
-		var needs: Array = net.keys()
-		needs.sort_custom(func(a, b): return net[a] < net[b])
+		# 모자라는 것 가운데 쌓아 둔 양이 가장 빨리 바닥날 것부터 (넉넉히 쌓였으면 건너뛴다)
+		var needs: Array = []
+		for k: String in net:
+			# 물은 비가 올 때만 모을 수 있으니, 비가 오는 동안에는 맑은 반나절을 넘길 만큼 더 쌓아 둔다
+			var enough := NEED_RUNWAY * (2.5 if k == "water" and raining else 1.0)
+			if net[k] < NEED_MARGIN and _runway(k, net[k]) < enough:
+				needs.append(k)
+		needs.sort_custom(func(a, b): return _runway(a, net[a]) < _runway(b, net[b]))
 		for k: String in needs:
-			if net[k] >= NEED_MARGIN:
-				break
 			target = _free_producer(order, free, k)
 			if target >= 0:
 				break
@@ -592,6 +678,11 @@ func assign_jobs() -> void:
 		for k: String in consume:
 			if net.has(k):
 				net[k] -= float(consume[k])
+
+
+## 지금 쌓아 둔 양으로 버티는 시간(초). 줄지 않으면 아주 큰 값.
+func _runway(resource: String, rate: float) -> float:
+	return float(res.get(resource, 0.0)) / maxf(-rate, 0.0001)
 
 
 func _free_producer(order: Array[int], free: Dictionary, resource: String) -> int:
@@ -623,6 +714,7 @@ func health_of(s: Dictionary) -> Array:
 
 func simulate(seconds: float) -> void:
 	var was_raining := is_raining()
+	var was_night := is_night()
 	_rain_share = Defs.rain_share(elapsed, seconds)
 	_update_rates()
 	for k: String in Defs.RESOURCES:
@@ -630,14 +722,24 @@ func simulate(seconds: float) -> void:
 	elapsed += seconds
 
 	var was_lit := fire_lit
+	var was_burning_wood := burning_wood
+	_reassign_timer += seconds
+	if _reassign_timer >= REASSIGN_SECONDS:
+		_reassign_timer = 0.0
+		assign_jobs()
 	var was_starving := starving
 	_rain_share = 1.0 if is_raining() else 0.0
 	if is_raining() != was_raining:
 		assign_jobs()  # 비가 오면 수집기로, 그치면 다른 일로
 		_notice("비가 내리기 시작합니다." if is_raining() else "비가 그쳤습니다.")
+	if is_night() != was_night:
+		assign_jobs()  # 밤에는 연료가 더 들어 일손 배치가 달라진다
+		_notice("밤이 되었습니다. 난로가 연료를 더 태웁니다." if is_night() else "날이 밝았습니다.")
 	_update_rates()
+	if burning_wood and not was_burning_wood:
+		_notice("연료가 떨어져 난로에 통나무를 그대로 넣습니다. 장작으로 팰 때보다 목재가 두 배 듭니다.")
 	if was_lit and not fire_lit:
-		_notice("모닥불이 꺼졌습니다! 연료가 필요해요.")
+		_notice("모닥불이 꺼졌습니다! 연료나 목재가 필요해요.")
 	elif not was_lit and fire_lit:
 		_notice("모닥불이 다시 타오릅니다.")
 	if not was_starving and starving:
@@ -653,7 +755,8 @@ func simulate(seconds: float) -> void:
 
 
 func _update_rates() -> void:
-	fire_lit = float(res.get("fuel", 0.0)) > 0.0
+	burning_wood = float(res.get("fuel", 0.0)) <= 0.0 and float(res.get("wood", 0.0)) > 0.0
+	fire_lit = float(res.get("fuel", 0.0)) > 0.0 or burning_wood
 	starving = float(res.get("food", 0.0)) <= 0.0 or float(res.get("water", 0.0)) <= 0.0
 	efficiency = 1.0
 	if not fire_lit:
@@ -661,6 +764,7 @@ func _update_rates() -> void:
 	if starving:
 		efficiency *= Defs.PENALTY_STARVING
 	efficiency *= 1.0 + Defs.TOOLS_BONUS * mini(gear_count("tools"), Defs.TOOLS_MAX)
+	efficiency *= 1.0 + upgrade_bonus("alloy")
 
 	var r := {}
 	for k: String in Defs.RESOURCES:
@@ -687,7 +791,7 @@ func _update_rates() -> void:
 		var def: Dictionary = Defs.BUILDINGS[buildings[i]["type"]]
 		var produce: Dictionary = def.get("produce", {})
 		var consume: Dictionary = def.get("consume", {})
-		var weather := _rain_share * Defs.RAIN_BOOST if def.get("needs_rain", false) else 1.0
+		var weather := _rain_share * Defs.RAIN_BOOST * (1.0 + upgrade_bonus("pipes")) if def.get("needs_rain", false) else 1.0
 		for k: String in produce:
 			r[k] += float(produce[k]) * n * efficiency * weather
 			if consume.has("wood"):
@@ -700,7 +804,7 @@ func _update_rates() -> void:
 	# 일자리가 없는 일꾼: 물자를 나르고, 땅에 연못이 있으면 물을 긷는다
 	_haul = 1.0 + Defs.HAUL_BONUS * mini(idle, Defs.HAUL_MAX)
 	if _land_has_pond():
-		r["water"] += Defs.FETCH_WATER * idle_power * efficiency
+		r["water"] += Defs.FETCH_WATER * idle_power * efficiency * (1.0 + upgrade_bonus("pipes"))
 
 	# 나무꾼과 광부
 	gather_targets = {"tree": _nearest_of("tree"), "rock": _nearest_of("rock")}
@@ -710,10 +814,10 @@ func _update_rates() -> void:
 		var level := role_level(s)
 		match role_of(s):
 			"lumberjack":
-				var speed := _haul * efficiency * (1.0 if gather_targets["tree"] >= 0 else Defs.EDGE_SPEED)
+				var speed := _haul * efficiency * _gather_speed("lumberjack") * (1.0 if gather_targets["tree"] >= 0 else Defs.EDGE_SPEED)
 				r["wood"] += (Defs.WOOD_PER_TREE + Defs.WOOD_PER_LEVEL * (level - 1)) / Defs.CHOP_SECONDS * speed
 			"miner":
-				var speed := _haul * efficiency * (1.0 if gather_targets["rock"] >= 0 else Defs.EDGE_SPEED)
+				var speed := _haul * efficiency * _gather_speed("miner") * (1.0 if gather_targets["rock"] >= 0 else Defs.EDGE_SPEED)
 				r["scrap"] += Defs.SCRAP_PER_ROCK / Defs.MINE_SECONDS * speed
 
 	# 목재가 바닥나면 장작 패는 곳은 들어오는 만큼만 돌아간다
@@ -724,7 +828,10 @@ func _update_rates() -> void:
 		r["fuel"] -= fuel_from_wood * (1.0 - share)
 	for k: String in Defs.SURVIVOR_UPKEEP:
 		r[k] -= float(Defs.SURVIVOR_UPKEEP[k]) * present_count()  # 원정 중인 사람은 들고 나간 것을 먹는다
-	r["fuel"] -= Defs.CAMPFIRE_FUEL_BASE + Defs.CAMPFIRE_FUEL_PER_LEVEL * (campfire_level() - 1)
+	if burning_wood:
+		r["wood"] -= fire_fuel() * Defs.WOOD_BURN
+	else:
+		r["fuel"] -= fire_fuel()
 	r["scrap"] += Defs.CAMPFIRE_SCRAP_PER_LEVEL * campfire_level() * efficiency
 	rates = r
 
@@ -909,6 +1016,7 @@ func save_game() -> void:
 		"reports": reports,
 		"gear": gear,
 		"minerals": minerals,
+		"upgrades": upgrades,
 	}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file == null:
@@ -982,6 +1090,10 @@ func load_game() -> bool:
 	for id: String in data.get("minerals", {}):
 		if Defs.MINERALS.has(id):
 			minerals[id] = int(data["minerals"][id])
+	upgrades = {}
+	for id: String in data.get("upgrades", {}):
+		if Defs.UPGRADES.has(id):
+			upgrades[id] = clampi(int(data["upgrades"][id]), 0, int(Defs.UPGRADES[id]["max"]))
 	gear = {}
 	for id: String in data.get("gear", {}):
 		if Defs.GEAR.has(id):
