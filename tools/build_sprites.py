@@ -641,7 +641,12 @@ def build_bridge():
     """강 위의 다리 두 가지(무너진 것, 고친 것). 768px 렌더라 96px 폭으로 줄어든다.
     강 한가운데(렌더의 (48, 54))가 그림 맨 아래에서 8px 위에 오도록 자른다 — 다리가 놓인 칸의 가운데."""
     for name in ("bridge_broken", "bridge_fixed"):
-        cut = from_render(name, colors=14, contrast=1.3, sharpen=110)
+        from PIL import ImageEnhance
+        cut = from_render(name, colors=14, contrast=1.12, sharpen=110)
+        # 둘레의 나무 줄기·바위보다 쨍하지 않게 채도와 밝기를 낮춘다
+        alpha = cut.getchannel("A")
+        rgb = ImageEnhance.Brightness(ImageEnhance.Color(cut.convert("RGB")).enhance(0.62)).enhance(0.78)
+        cut = Image.merge("RGBA", (*rgb.split(), alpha))
         im, _ = canvas(98, 32)
         im.alpha_composite(cut.crop((0, 31, 96, 62)), (1, 1))
         save(outline_alpha(im), name)

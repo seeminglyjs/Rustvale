@@ -824,7 +824,7 @@ func _draw_main() -> void:
 		var n := Defs.building_size(b["type"])
 		items.append({"y": _building_base(b).y - n * HALF_H, "id": id})
 	for s: Dictionary in _survivor_spots():
-		items.append({"y": s["pos"].y, "survivor": s})
+		items.append({"y": s["pos"].y + float(s.get("sort", 0.0)), "survivor": s})
 	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["y"] < b["y"])
 	var e := 0
 	for it in items:
@@ -1014,11 +1014,41 @@ func _haul_targets(home: Vector2) -> Array[Dictionary]:
 	for pair: Array in [["lumberjack", "tree", "log"], ["miner", "rock", "ore"]]:
 		var id := int(GameState.gather_targets.get(pair[1], -1))
 		if roles.has(pair[0]) and id >= 0 and GameState.buildings.has(id):
-			out.append({"pos": _gather_point(id) + Vector2(0, 7), "carry": pair[2]})
+			var at := _gather_point(id) + Vector2(0, 7)
+			if _river_side(at) == _river_side(home) or GameState.bridge_fixed():   # 다리를 고치기 전에는 강 건너로 가지 않는다
+				out.append({"pos": at, "carry": pair[2]})
 	var shore := _nearest_shore(home)
 	if shore != Vector2.INF and GameState.stock_days("water") < GameState.STOCK_DAYS:   # 물이 넉넉하면 길으러 가지 않는다
 		out.append({"pos": shore, "carry": "bucket"})
 	return out
+
+
+## 세계 좌표 p 가 강의 어느 쪽인지 (-1 왼쪽, 1 오른쪽)
+func _river_side(p: Vector2) -> int:
+	return 1 if p.x / HALF_W > Defs.river_center(p.y / HALF_H) else -1
+
+
+const BRIDGE_HALF := 45.0   # 다리 가운데에서 양 끝까지 (px)
+const BRIDGE_DECK := -4.0   # 다리 가운데(물 높이)에서 사람이 걷는 상판까지
+
+
+## 고친 다리의 가운데 (세계 좌표). 다리가 없거나 무너져 있으면 Vector2.INF.
+func _bridge_center() -> Vector2:
+	if not GameState.bridge_fixed():
+		return Vector2.INF
+	for id: int in GameState.buildings:
+		if GameState.buildings[id]["type"] == "bridge":
+			return _building_base(GameState.buildings[id]) - Vector2(0, HALF_H)
+	return Vector2.INF
+
+
+## from 에서 to 로 가는 길이 강을 건너면 다리의 가까운 끝, 먼 끝을 차례로 돌려준다. 건너지 않으면 빈 배열.
+func _bridge_route(from: Vector2, to: Vector2) -> Array:
+	var c := _bridge_center()
+	if c == Vector2.INF or _river_side(from) == _river_side(to):
+		return []
+	var side := float(_river_side(from))
+	return [c + Vector2(side * BRIDGE_HALF, BRIDGE_DECK), c + Vector2(-side * BRIDGE_HALF, BRIDGE_DECK)]
 
 
 ## 난로에서 가장 가까운 물가(물 칸과 맞닿은 땅 칸에서 물 쪽으로 조금 나간 자리)
@@ -1065,13 +1095,18 @@ func _tick_haulers(delta: float) -> void:
 		if h["wait"] > 0.0:
 			h["wait"] -= delta
 			continue
-		var gap: Vector2 = h["to"] - h["pos"]
+		var via: Array = h.get("via", [])   # 강을 건널 때 거쳐 가는 다리 양 끝
+		var goal: Vector2 = via[0] if not via.is_empty() else h["to"]
+		var gap: Vector2 = goal - h["pos"]
 		var step := HAUL_SPEED * delta
 		if gap.length() > step:
 			h["dir"] = gap.normalized()
 			h["pos"] += h["dir"] * step
 			continue
-		h["pos"] = h["to"]
+		h["pos"] = goal
+		if not via.is_empty():
+			via.pop_front()
+			continue
 		match int(h["phase"]):
 			0:  # 난로 옆: 다음에 갈 곳을 고른다
 				var targets := _haul_targets(home)
@@ -1081,12 +1116,14 @@ func _tick_haulers(delta: float) -> void:
 				var t: Dictionary = targets[int(h["trip"]) % targets.size()]
 				h["trip"] = int(h["trip"]) + 1
 				h["to"] = t["pos"] + Vector2((int(h["trip"]) % 3 - 1) * 5.0, 0)
+				h["via"] = _bridge_route(h["pos"], h["to"])
 				h["next"] = t["carry"]
 				h["phase"] = 1
 			1:  # 도착: 짐을 들고 돌아간다
 				h["carry"] = h["next"]
 				h["wait"] = 0.9
 				h["to"] = slot
+				h["via"] = _bridge_route(h["pos"], slot)
 				h["phase"] = 2
 			2:  # 난로 옆에 내려놓는다
 				h["carry"] = ""
@@ -1204,6 +1241,9 @@ func _survivor_spots() -> Array[Dictionary]:
 			spot["anim"] = "walk" if walking else "idle"
 			spot["face"] = _face_of(h["dir"]) if walking else FACE_FRONT
 			spot["carry"] = h["carry"]
+			var bridge := _bridge_center()
+			if bridge != Vector2.INF and absf(h["pos"].x - bridge.x) <= BRIDGE_HALF and absf(h["pos"].y - bridge.y - BRIDGE_DECK) < 3.0:
+				spot["sort"] = 12.0   # 다리 위: 발은 상판 가운데에 있지만 다리 그림보다 앞에 그린다
 			out.append(spot)
 			continue
 		if job != 0 and role == "miner" and not GameState.is_helping(s) and GameState.buildings[job]["type"] == "cave":
