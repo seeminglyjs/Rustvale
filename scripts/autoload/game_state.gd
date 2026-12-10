@@ -30,6 +30,9 @@ const REASSIGN_SECONDS := 60.0
 ## 식량·물은 이만큼(며칠치) 쌓이면 더 모으지 않는다. 연료는 목재를 써서 만드니 더 적게.
 const STOCK_DAYS := 3.0
 const STOCK_DAYS_MADE := 1.5
+## 고철은 먹어 없어지지 않아서 "며칠치"가 없다. 일손을 나눌 때는 이만큼을 하루치로 쳐서 다른 일과 견준다
+## (전에는 늘 맨 뒤로 밀려, 약초밭·식림지가 있으면 고철 작업장에 사람이 한 번도 붙지 않았다).
+const SCRAP_DAY := 50.0
 ## 나무꾼은 목재가 이만큼은 쌓여 있어야 다른 일을 도우러 간다
 const HELP_WOOD_STOCK := 40.0
 
@@ -873,6 +876,8 @@ func _stocked(id: int) -> bool:
 	if def.get("grows_trees", false):
 		return nursery_trees >= Defs.NURSERY_STOCK or float(res.get("water", 0.0)) <= 0.0
 	var days := _stock_days(id)
+	if def.get("produce", {}).has("scrap"):
+		return false   # 고철은 쌓아 둘수록 좋다: 다른 것이 다 넉넉하면 여기로 온다
 	return days < INF and days >= (STOCK_DAYS_MADE if not def.get("consume", {}).is_empty() and def["produce"].has("fuel") else STOCK_DAYS)
 
 
@@ -892,7 +897,7 @@ func _stock_days(id: int) -> float:
 		return 1.0 + nursery_trees   # 먹고 마실 것이 하루치를 넘으면 나무를 기른다
 	var days := INF
 	for k: String in Defs.BUILDINGS[buildings[id]["type"]].get("produce", {}):
-		days = minf(days, stock_days(k))
+		days = minf(days, float(res.get(k, 0.0)) / SCRAP_DAY if k == "scrap" else stock_days(k))
 	return days
 
 
