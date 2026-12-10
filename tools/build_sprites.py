@@ -1182,6 +1182,43 @@ def build_person():
             ux, uy = ((0.35, -0.94), (0.95, 0.3), (0.85, 0.53), (0.6, -0.8))[swing]
             ux *= side
             hand = (cx + 5 * side, neck + 4)
+            if row in (2, 3):
+                # 옆모습: 늘어뜨린 앞쪽 팔을 지우고, 어깨에서 도구 손잡이까지 팔을 장마다 다시 그린다
+                d = side
+                line = [x for x in range(32) if (x, neck + 1) in kind]
+                F = (max(line) if d > 0 else min(line)) - (d if female else 0)     # 몸통 앞선
+                for y in range(neck + 3, neck + 8):
+                    for x in range(32):
+                        if (x - F) * d > 0 and (x, y) in kind:
+                            del kind[(x, y)]
+                    if (F, y) in kind:
+                        kind[(F, y)] = ("ink", P_INK)
+                if female:                                                          # 팔에 가려 있던 가슴 윤곽
+                    for y in (neck + 2, neck + 3, neck + 4):
+                        put(F, y, "coat", (99, 74, 69))
+                        put(F + d, y, "coat", (99, 74, 69) if y < neck + 4 else (58, 43, 40))
+                        put(F + 2 * d, y, "ink", P_INK)
+                    put(F + d, neck + 1, "ink", P_INK)
+                    put(F + d, neck + 5, "ink", P_INK)
+                sh = (F - 2 * d, neck + 2)                                          # 어깨
+                hx_, hy_ = ((2, -1), (3, 3), (2, 4), (3, 0))[swing]
+                hand = (F + hx_ * d, neck + 1 + hy_)
+                arm = {}
+                n_ = max(abs(hand[0] - sh[0]), abs(hand[1] - sh[1]))
+                for i in range(n_ + 1):
+                    x = round(sh[0] + (hand[0] - sh[0]) * i / n_)
+                    y = round(sh[1] + (hand[1] - sh[1]) * i / n_)
+                    arm[(x, y)] = ("coat", (76, 64, 61))
+                    arm[(x, y + 1)] = ("coat", (58, 43, 40))
+                arm[hand] = ("skin", (210, 163, 148))
+                arm[(hand[0], hand[1] + 1)] = ("skin", (181, 106, 104))
+                for q, v in arm.items():
+                    kind[q] = v
+                for q in arm:
+                    for dx, dy in N4:
+                        nq = (q[0] + dx, q[1] + dy)
+                        if nq not in kind or ((nq[0] - F) * d < 0 and nq not in arm and kind[nq][0] in ("coat", "back", "shirt") and dy != 0):
+                            kind[nq] = ("ink", P_INK)
             vx, vy = -uy, ux                                        # 자루에 수직
             if vy < 0:
                 vx, vy = -vx, -vy                                   # 날은 아래쪽으로
