@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://duikfwhaty00m"
-path="res://.godot/imported/campfire_base.png-2ac671dd777484716eff656e514fba78.ctex"
+uid="uid://d061gmccfiqlh"
+path="res://.godot/imported/plaza_5_off.png-5c84ad776ce4202d0b2e49646641e080.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/campfire_base.png"
-dest_files=["res://.godot/imported/campfire_base.png-2ac671dd777484716eff656e514fba78.ctex"]
+source_file="res://assets/sprites/plaza_5_off.png"
+dest_files=["res://.godot/imported/plaza_5_off.png-5c84ad776ce4202d0b2e49646641e080.ctex"]
 
 [params]
 

@@ -380,10 +380,10 @@ static func wild_object(cell: Vector2i) -> String:
 ## clearable: 그 위에 건물을 놓으면 저절로 치워진다 (나무, 잔해 더미).
 const BUILDINGS := {
 	"campfire": {
-		"name": "모닥불",
-		"desc": "마을의 중심. 레벨이 곧 마을 등급이고, 올리면 땅이 넓어진다.",
+		"name": "마을 광장",
+		"desc": "마을의 중심. 무너진 건물 1층에 난로를 놓았다. 레벨이 곧 마을 등급이고, 올리면 땅이 넓어지고 본관이 조금씩 고쳐진다.",
 		"buildable": false,
-		"size": 2,
+		"size": 3,
 		"cost": {"scrap": 60, "fuel": 20, "wood": 30},
 		"growth": 1.8,
 		"slots": 0,
@@ -762,12 +762,22 @@ static func building_size(type: String) -> int:
 	return int(BUILDINGS[type]["size"])
 
 
+## 마을 광장 본관의 모습 단계 (1~10). 무너진 건물을 조금씩 고쳐 간다. 레벨 10부터는 같은 모습이다.
+const PLAZA_STAGES: Array[String] = ["", "무너진 건물에 난로를 놓음", "잔해를 치우고 입구에 천막", "마당에 돌을 깔고 2층 창을 막음",
+	"2층에 유리창, 비계를 세움", "무너진 꼭대기 층을 다시 쌓고 옥탑을 올림", "3층에 유리창, 별채 지붕을 고침", "아래 세 층을 칠하고 간판을 닮",
+	"전부 칠하고 옥상에 물탱크와 난간", "옥상 텃밭과 태양광, 마당에 등불과 게시판", "깃발과 새 간판, 진열창과 화단"]
+const PLAZA_MAX_STAGE := 10
+
+static func plaza_stage(level: int) -> int:
+	return clampi(level, 1, PLAZA_MAX_STAGE)
+
+
 ## 그림 파일 이름 (res://assets/sprites/<이름>.png). 쉼터는 레벨에 따라 모습이 바뀐다.
 static func sprite_name(type: String, level: int) -> String:
 	if type == "shelter":
 		return "shelter_1" if level <= 2 else ("shelter_2" if level <= 4 else "shelter_3")
 	if type == "campfire":
-		return "campfire_base"
+		return "plaza_%d" % plaza_stage(level)
 	if type == "ruin":
 		return "ruin_1"
 	if type == "bridge":

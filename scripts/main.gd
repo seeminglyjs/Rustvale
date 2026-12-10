@@ -709,7 +709,9 @@ func _refresh_building_panel() -> void:
 
 	var lines: PackedStringArray = []
 	if type == "campfire":
-		lines.append("마을 등급 %d" % level)
+		lines.append("마을 등급 %d — %s" % [level, Defs.PLAZA_STAGES[Defs.plaza_stage(level)]])
+		if level < Defs.PLAZA_MAX_STAGE:
+			lines.append("다음 단계: %s" % Defs.PLAZA_STAGES[level + 1])
 		lines.append("연료 소모 %.1f/분" % (gs.fire_fuel() * 60.0))
 		lines.append("주변 수색: 고철 %.1f/분" % (Defs.CAMPFIRE_SCRAP_PER_LEVEL * level * gs.efficiency * 60.0))
 		lines.append(("통나무를 그대로 태우는 중 (목재가 두 배로 듦)" if gs.burning_wood else "불이 타는 중") if gs.fire_lit else "불이 꺼짐 — 생산 효율 절반")
