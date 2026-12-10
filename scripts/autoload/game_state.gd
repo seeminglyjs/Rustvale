@@ -392,13 +392,13 @@ func work_building(s: Dictionary) -> int:
 
 
 ## 난로에서 가장 가까운 그 종류의 건물(나무·잔해). 없으면 -1.
-func _nearest_of(type: String) -> int:
+func _nearest_of(type: String, skip_deep := false) -> int:
 	var fire := Vector2(buildings[0]["x"], buildings[0]["y"])
 	var best := -1
 	var best_d := INF
 	for id: int in buildings:
 		var b: Dictionary = buildings[id]
-		if b["type"] != type:
+		if b["type"] != type or (skip_deep and int(b["level"]) >= 2):
 			continue
 		var d := fire.distance_squared_to(Vector2(b["x"], b["y"]))
 		if d < best_d or (d == best_d and id < best):
@@ -417,10 +417,16 @@ func _fetch_rate() -> float:
 ## 나무꾼·광부가 다음에 갈 곳. 광부는 마을 땅에 동굴이 있으면 동굴로 간다.
 func _gather_target(type: String) -> int:
 	if type == "rock":
-		var cave := _nearest_of("cave")
+		if bridge_fixed() and deep_cave() >= 0:
+			return deep_cave()   # 다리를 건널 수 있으면 광맥이 좋은 강 건너 동굴로 간다
+		var cave := _nearest_of("cave", true)
 		if cave >= 0:
 			return cave
 	return _nearest_of(type)
+
+
+func _cave_scrap() -> int:
+	return Defs.DEEP_CAVE_SCRAP if is_deep_cave(int(gather_targets.get("rock", -1))) else Defs.SCRAP_PER_CAVE
 
 
 ## 광부가 지금 동굴에서 캐고 있는지
@@ -431,7 +437,8 @@ func mining_cave() -> bool:
 
 ## 광부 한 사람이 한 번 캘 때 희귀 광물을 찾을 확률
 func ore_chance(s: Dictionary, in_cave: bool) -> float:
-	return (Defs.CAVE_ORE_CHANCE if in_cave else 0.0) + Defs.ORE_CHANCE_PER_LEVEL * (role_level(s, "miner") - 1) + upgrade_bonus("drill")
+	var deep := Defs.DEEP_CAVE_ORE if in_cave and is_deep_cave(int(gather_targets.get("rock", -1))) else 0.0
+	return (Defs.CAVE_ORE_CHANCE if in_cave else 0.0) + deep + Defs.ORE_CHANCE_PER_LEVEL * (role_level(s, "miner") - 1) + upgrade_bonus("drill")
 
 
 ## 먹을 것·물·연료가 곧 바닥나는데 일꾼이 모자라면, 다른 직업도 하던 일을 두고 일꾼 일을 돕는다.
@@ -686,6 +693,21 @@ func upgrade(id: int) -> bool:
 func _ensure_bridge() -> void:
 	if _nearest_of("bridge") < 0:
 		_add_building("bridge", 1, Defs.BRIDGE_CELL)
+	if deep_cave() < 0:
+		_add_building("cave", 2, Defs.DEEP_CAVE_CELL)   # 강 건너 깊은 동굴 (레벨 2 동굴)
+
+
+## 강 건너 깊은 동굴의 id (없으면 -1)
+func deep_cave() -> int:
+	for id: int in buildings:
+		if buildings[id]["type"] == "cave" and int(buildings[id]["level"]) >= 2:
+			return id
+	return -1
+
+
+## 그 건물이 깊은 동굴인지
+func is_deep_cave(id: int) -> bool:
+	return buildings.has(id) and buildings[id]["type"] == "cave" and int(buildings[id]["level"]) >= 2
 
 
 ## 다리를 고쳤는지
@@ -1116,7 +1138,7 @@ func _update_rates() -> void:
 				r["wood"] += (Defs.WOOD_PER_TREE + Defs.WOOD_PER_LEVEL * (level - 1)) / Defs.CHOP_SECONDS * speed
 			"miner":
 				var speed := health_work(s) * _haul * efficiency * _gather_speed("miner") * (1.0 if gather_targets["rock"] >= 0 else Defs.EDGE_SPEED)
-				r["scrap"] += (Defs.SCRAP_PER_CAVE if mining_cave() else Defs.SCRAP_PER_ROCK) / Defs.MINE_SECONDS * speed
+				r["scrap"] += (_cave_scrap() if mining_cave() else Defs.SCRAP_PER_ROCK) / Defs.MINE_SECONDS * speed
 
 	# 목재가 바닥나면 장작 패는 곳은 들어오는 만큼만 돌아간다
 	if wood_use > 0.0 and float(res.get("wood", 0.0)) <= 0.0:

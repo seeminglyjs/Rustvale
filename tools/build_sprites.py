@@ -663,7 +663,7 @@ def build_bridge():
 
 def build_cave():
     """동굴 입구(2x2 칸). 다른 소품보다 크게 찍은 렌더라서 테두리에 맞춰 잘라 바닥에 놓는다."""
-    for name in ("cave", "cave_1"):
+    for name in ("cave", "cave_1", "cave_deep"):
         cut = from_render(name)
         cut = cut.crop(cut.getbbox())
         W, H = 64, cut.height + 6

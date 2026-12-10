@@ -120,6 +120,7 @@ def M(name):
             "rust": lambda: material("rust", noisy((0.10, 0.035, 0.015), (0.25, 0.10, 0.04), 12.0)),
             "steel": lambda: material("steel", flat((0.45, 0.47, 0.5, 1))),
             "water": lambda: material("water", flat((0.10, 0.30, 0.42, 1))),
+            "gold": lambda: material("gold", flat((0.70, 0.46, 0.08, 1), 0.08)),
             "copper": lambda: material("copper", flat((0.55, 0.22, 0.08, 1))),
         }[name]()
     return MATS[name]
@@ -219,7 +220,7 @@ def render(name, n=2, ortho=2.8284, look_z=None, sun=4.2, sky=0.22, res=512):
 
 # --- 소품 ---------------------------------------------------------------------
 
-def cave(variant=0):
+def cave(variant=0, veins=False):
     """동굴(2x2 칸): 각진 바윗덩이가 겹쳐 솟은 바위산에 굴을 파고 갱목과 등불을 넣는다.
     다른 소품보다 크게 찍는다(ortho 1.9). build_sprites 가 테두리에 맞춰 잘라 쓴다."""
     reset()
@@ -264,7 +265,12 @@ def cave(variant=0):
     bpy.ops.object.light_add(type="POINT", location=(p.x + d.x * 0.08, p.y + d.y * 0.08, 0.36))
     bpy.context.object.data.energy = 3.0
     bpy.context.object.data.color = (1.0, 0.6, 0.25)
-    render("cave" if variant == 0 else "cave_%d" % variant, ortho=1.9, look_z=0.40)
+    if veins:                                    # 깊은 동굴: 바위 겉에 드러난 광맥 (금빛·구릿빛 덩이)
+        for i, (x, y, z) in enumerate(((0.58, -0.42, 0.40), (0.70, -0.20, 0.52), (-0.50, -0.50, 0.44), (-0.66, -0.26, 0.30),
+                                       (0.30, -0.42, 0.78), (-0.16, -0.46, 0.86), (0.50, -0.10, 0.86), (-0.44, -0.30, 0.70),
+                                       (0.78, -0.40, 0.20), (-0.20, -0.72, 0.26))):
+            rock((x, y, z), (0.062, 0.062, 0.062), 80 + i, sub=1, rough=0.5, mat="gold" if i % 3 else "copper")
+    render("cave_deep" if veins else ("cave" if variant == 0 else "cave_%d" % variant), ortho=1.9, look_z=0.40)
 
 
 def boulder(variant):
@@ -446,7 +452,7 @@ def herb_garden():
     render("herb_garden", ortho=2.36)
 
 
-JOBS = {"cave": cave, "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
+JOBS = {"cave": cave, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
         "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
 only = sys.argv[sys.argv.index("--") + 2:]          # 이름을 주면 그것만 다시 찍는다
 for job in (only or JOBS):
