@@ -180,8 +180,8 @@ func _process(delta: float) -> void:
 func _on_state_changed() -> void:
 	var grew := GameState.campfire_level() != _wild_level   # 땅을 다시 그리면 _wild_level 이 맞춰지므로 먼저 본다
 	_calm_ticks += 1
-	if _bubble_shown != not GameState.decisions.is_empty():
-		_bubble_shown = not GameState.decisions.is_empty()
+	if _bubble_shown != (GameState.waiting_count() > 0):
+		_bubble_shown = GameState.waiting_count() > 0
 		_rects_stale = true
 	if _bake_back() or _calm_ticks >= 10:  # 길을 깔거나 땅이 넓어졌을 수 있다. 건물이 그대로면 정렬과 영역도 그대로 둔다
 		# 그림만 바뀌는 일(폐건물을 치우는 단계 등)도 있으니 열 번에 한 번은 그냥 다시 잰다
@@ -357,9 +357,9 @@ func content_rects() -> Array[Rect2]:
 	return out
 
 
-## 결정할 일이 있을 때 광장 위에 뜨는 말풍선의 자리 (화면 좌표). 없으면 빈 사각형.
+## 결정할 일이나 확인할 원정 결과가 있을 때 광장 위에 뜨는 말풍선의 자리 (화면 좌표). 없으면 빈 사각형.
 func bubble_rect() -> Rect2:
-	if GameState.decisions.is_empty():
+	if GameState.waiting_count() == 0:
 		return Rect2()
 	var b: Dictionary = GameState.buildings[0]
 	var tex := _building_tex(b)
@@ -1251,7 +1251,7 @@ func _draw_bubble() -> void:
 	sb.set_corner_radius_all(6)
 	sb.draw(_overlay.get_canvas_item(), r)
 	_overlay.draw_colored_polygon(tail, fill)
-	var n := GameState.decisions.size()
+	var n := GameState.waiting_count()
 	var text := "!" if n == 1 else str(n)   # 여러 개면 개수
 	var font := get_theme_default_font()
 	var pos := Vector2(r.position.x, r.position.y + 15.0)

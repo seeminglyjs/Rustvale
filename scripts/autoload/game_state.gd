@@ -1541,13 +1541,24 @@ func _finish_expedition(e: Dictionary) -> void:
 				hurt.append(s["name"])
 	reports.append({"dest": e["dest"], "members": members, "loot": loot, "gear": found, "poor": poor, "minerals": rare, "hurt": hurt})
 	assign_jobs()
-	_notice("%s 원정대가 돌아왔습니다." % def["name"])
+	_notice("%s 원정대가 돌아왔습니다. 광장의 말풍선에서 결과를 보세요." % def["name"])
 
 
 func dismiss_report(index: int) -> void:
 	if index >= 0 and index < reports.size():
 		reports.remove_at(index)
 		_after_action()
+
+
+func dismiss_all_reports() -> void:
+	if not reports.is_empty():
+		reports.clear()
+		_after_action()
+
+
+## 플레이어가 보아야 할 것의 수: 결정할 일과 확인하지 않은 원정 결과 (광장 말풍선에 뜬다)
+func waiting_count() -> int:
+	return decisions.size() + reports.size()
 
 
 func _try_arrival() -> void:
@@ -1950,7 +1961,8 @@ func load_game() -> bool:
 			for k: String in r["loot"]:
 				loot[k] = int(r["loot"][k])
 			reports.append({"dest": String(r["dest"]), "members": Array(r["members"]), "loot": loot,
-					"gear": Array(r["gear"]), "poor": bool(r["poor"]), "minerals": Array(r.get("minerals", []))})
+					"gear": Array(r["gear"]), "poor": bool(r["poor"]), "minerals": Array(r.get("minerals", [])),
+					"hurt": Array(r.get("hurt", []))})
 	minerals = {}
 	for id: String in data.get("minerals", {}):
 		if Defs.MINERALS.has(id):

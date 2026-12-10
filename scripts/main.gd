@@ -180,7 +180,7 @@ func _draw_menu_icon() -> void:
 	for dy: float in [-5.0, 0.0, 5.0]:
 		_menu_button.draw_line(c + Vector2(-7, dy), c + Vector2(7, dy), Color(0.95, 0.9, 0.82), 2.0)
 	var dot := Vector2(_menu_button.size.x - 5, 5)
-	if not GameState.reports.is_empty() or not GameState.decisions.is_empty():
+	if GameState.waiting_count() > 0:
 		_menu_button.draw_circle(dot, 3.5, COL_ACCENT)
 	elif not GameState.expeditions.is_empty():
 		_menu_button.draw_circle(dot, 3.0, COL_ACCENT, false, 1.5)
@@ -362,7 +362,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _draw_handle() -> void:
 	var c := Vector2(HANDLE_SIZE * 0.5, HANDLE_SIZE * 0.5 + 4)
 	var alarm := not GameState.fire_lit or GameState.starving
-	var waiting := not GameState.decisions.is_empty()
+	var waiting := GameState.waiting_count() > 0
 	var pulse := 0.5 + 0.5 * sin(_time * (6.0 if alarm else (3.5 if waiting else 2.0)))
 	var flame := COL_BAD if alarm else COL_ACCENT
 	_handle.draw_circle(c, 18.0, Color(0.1, 0.08, 0.07, 0.85))
@@ -554,16 +554,14 @@ func _open_nav_menu() -> void:
 	var box := _new_panel("nav", "", _nav_x("menu"))
 	(_panel_refs["title"] as Label).visible = false
 	_panel.custom_minimum_size.x = 0
-	if not GameState.decisions.is_empty():
-		var d := _panel_button("결정할 일 ● %d" % GameState.decisions.size(), _open_decisions_panel)
+	if GameState.waiting_count() > 0:
+		var d := _panel_button("결정할 일 ● %d" % GameState.waiting_count(), _open_decisions_panel)
 		d.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		d.custom_minimum_size = Vector2(150, 30)
 		d.add_theme_color_override("font_color", COL_ACCENT)
 		box.add_child(d)
 	var expedition := "원정"
-	if not GameState.reports.is_empty():
-		expedition = "원정 ● 결과 확인"
-	elif not GameState.expeditions.is_empty():
+	if not GameState.expeditions.is_empty():
 		expedition = "원정 (%d팀 나가 있음)" % GameState.expeditions.size()
 	for item: Array in [
 		["건축 (B)", _open_build_menu],
@@ -876,23 +874,9 @@ func _open_expedition_panel() -> void:
 		gear_label.mouse_filter = Control.MOUSE_FILTER_STOP
 		box.add_child(gear_label)
 
-	for i in gs.reports.size():
-		var r: Dictionary = gs.reports[i]
-		var got: PackedStringArray = []
-		if not (r["loot"] as Dictionary).is_empty():
-			got.append(Defs.format_cost(r["loot"]))
-		for id: String in r["gear"]:
-			got.append("%s 발견!" % Defs.GEAR[id]["name"])
-		if not (r.get("minerals", []) as Array).is_empty():
-			got.append("희귀 광물: %s" % Defs.format_minerals(r["minerals"]))
-		var text := "%s에서 돌아옴 (%s)\n%s" % [Defs.EXPEDITIONS[r["dest"]]["name"],
-				", ".join(PackedStringArray(r["members"])), " · ".join(got)]
-		if r["poor"]:
-			text += "\n험한 꼴을 당해 대부분 두고 왔습니다."
-		if not (r.get("hurt", []) as Array).is_empty():
-			text += "\n다쳐서 돌아옴: %s" % ", ".join(PackedStringArray(r["hurt"]))
-		box.add_child(_label(text, COL_BAD if r["poor"] else COL_GOOD))
-		box.add_child(_panel_button("확인", GameState.dismiss_report.bind(i)))
+	if not gs.reports.is_empty():
+		# 돌아온 원정의 결과는 결정할 일과 함께 광장의 말풍선에서 본다
+		box.add_child(_panel_button("돌아온 원정대 %d팀 — 결과 보기" % gs.reports.size(), _open_decisions_panel))
 
 	var active := {}
 	for e in gs.expeditions:
@@ -1025,7 +1009,25 @@ func _refresh_survivors_panel() -> void:
 		_open_survivors_panel.call_deferred()
 
 
-## 결정할 일 패널: 대기열의 일마다 글, 남은 시간, 선택지 단추. 고르면 결과가 알림으로 뜬다.
+## 돌아온 원정 결과 한 건을 글로 [글, 험한 꼴을 당했는지]
+func _report_text(r: Dictionary) -> Array:
+	var got: PackedStringArray = []
+	if not (r["loot"] as Dictionary).is_empty():
+		got.append(Defs.format_cost(r["loot"]))
+	for id: String in r["gear"]:
+		got.append("%s 발견!" % Defs.GEAR[id]["name"])
+	if not (r.get("minerals", []) as Array).is_empty():
+		got.append("희귀 광물: %s" % Defs.format_minerals(r["minerals"]))
+	var text := "%s (%s)\n%s" % [Defs.EXPEDITIONS[r["dest"]]["name"], ", ".join(PackedStringArray(r["members"])), " · ".join(got)]
+	if r["poor"]:
+		text += "\n험한 꼴을 당해 대부분 두고 왔습니다."
+	if not (r.get("hurt", []) as Array).is_empty():
+		text += "\n다쳐서 돌아옴: %s" % ", ".join(PackedStringArray(r["hurt"]))
+	return [text, bool(r["poor"])]
+
+
+## 결정할 일 패널: 돌아온 원정의 결과(확인만 하면 된다), 그 아래 대기열의 일마다 글, 남은 시간, 선택지 단추.
+## 고르면 결과가 패널 맨 위에 한 줄로 뜬다.
 func _open_decisions_panel(keep_result := false) -> void:
 	var gs := GameState
 	if not keep_result:
@@ -1035,7 +1037,17 @@ func _open_decisions_panel(keep_result := false) -> void:
 	_panel_refs["signature"] = _decisions_signature()
 	if _decision_result != "":
 		box.add_child(_label(_decision_result, COL_GOOD, 12))
-	box.add_child(_label("고르지 않고 두면 시간이 지나 무난한 쪽으로 저절로 정해집니다.", COL_TEXT_DIM, 11))
+	for i in gs.reports.size():
+		var info := _report_text(gs.reports[i])
+		box.add_child(HSeparator.new())
+		box.add_child(_label("원정대가 돌아왔습니다", COL_ACCENT, 14))
+		box.add_child(_label(info[0], COL_BAD if info[1] else COL_GOOD, 12))
+		box.add_child(_panel_button("확인", GameState.dismiss_report.bind(i)))
+	if gs.reports.size() > 1:
+		box.add_child(_panel_button("원정 결과 모두 확인", GameState.dismiss_all_reports))
+	if not gs.decisions.is_empty():
+		box.add_child(HSeparator.new())
+		box.add_child(_label("고르지 않고 두면 시간이 지나 무난한 쪽으로 저절로 정해집니다.", COL_TEXT_DIM, 11))
 	var timers: Array[Label] = []
 	var buttons: Array = []
 	for i in gs.decisions.size():
@@ -1070,13 +1082,13 @@ func _decisions_signature() -> String:
 	var ids: PackedStringArray = []
 	for d in GameState.decisions:
 		ids.append("%s:%d" % [d["id"], int(d["until"])])
-	return ",".join(ids)
+	return "%d|%s" % [GameState.reports.size(), ",".join(ids)]
 
 
 func _refresh_decisions_panel() -> void:
 	var gs := GameState
-	if gs.decisions.is_empty():
-		_close_panel()   # 다 정했다
+	if gs.waiting_count() == 0:
+		_close_panel()   # 다 정하고 다 확인했다
 		return
 	if _panel_refs.get("signature", "") != _decisions_signature():
 		_open_decisions_panel.call_deferred(true)
@@ -1187,12 +1199,12 @@ func _open_summary_panel() -> void:
 	if not arrivals.is_empty():
 		box.add_child(_label("새 식구: %s" % ", ".join(PackedStringArray(arrivals)), COL_ACCENT))
 	if not GameState.reports.is_empty():
-		box.add_child(_label("돌아온 원정대 %d팀 — 원정 메뉴에서 결과를 확인하세요." % GameState.reports.size(), COL_ACCENT))
+		box.add_child(_label("돌아온 원정대 %d팀" % GameState.reports.size(), COL_ACCENT))
 	var decided: Array = s.get("decided", [])
 	if not decided.is_empty():
 		box.add_child(_label("저절로 정한 일: %s" % ", ".join(PackedStringArray(decided)), COL_TEXT_DIM, 12))
-	if not GameState.decisions.is_empty():
-		box.add_child(_panel_button("결정할 일 %d개 보기" % GameState.decisions.size(), _open_decisions_panel))
+	if GameState.waiting_count() > 0:
+		box.add_child(_panel_button("결정할 일·원정 결과 %d개 보기" % GameState.waiting_count(), _open_decisions_panel))
 	box.add_child(_panel_button("확인", _close_panel))
 	GameState.offline_summary = {}
 
