@@ -1118,6 +1118,10 @@ func _spawn_fx(fx_name: String, pos: Vector2, flip := false) -> void:
 func _draw_fx() -> void:
 	var keep: Array[Dictionary] = []
 	for f in _fx:
+		if f["name"] == "fx_chips":
+			if _draw_chips(f):
+				keep.append(f)
+			continue
 		var def: Dictionary = FX[f["name"]]
 		var frame := int((_time - float(f["start"])) * float(def["fps"]))
 		if frame >= int(def["frames"]):
@@ -1131,6 +1135,45 @@ func _draw_fx() -> void:
 			dst = Rect2(Vector2(roundf(pos.x + pivot.x), roundf(pos.y - pivot.y)), Vector2(-size.x, size.y))
 		_main.draw_texture_rect_region(_tex(f["name"]), dst, Rect2(frame * size.x, 0, size.x, size.y))
 	_fx = keep
+
+
+const CHIP_COLORS: Array[Color] = [Color8(222, 190, 132), Color8(184, 140, 84), Color8(142, 98, 58)]
+const LEAF_COLORS: Array[Color] = [Color8(96, 142, 62), Color8(132, 166, 74), Color8(168, 150, 70)]
+const CHIP_SECONDS := 0.5
+const LEAF_SECONDS := 1.3
+
+
+## 도끼가 박힌 자리에서 나무 부스러기 몇 조각이 튀어 떨어지고, 흔들린 가지에서 잎이 한두 장 내려온다.
+## 다 끝났으면 false.
+func _draw_chips(f: Dictionary) -> bool:
+	var age := _time - float(f["start"])
+	if age >= LEAF_SECONDS:
+		return false
+	var pos: Vector2 = f["pos"]
+	var away := 1.0 if f["flip"] else -1.0   # 부스러기는 도끼 든 사람 쪽으로 더 튄다
+	var seed_id := int(float(f["start"]) * 100.0)
+	if age < CHIP_SECONDS:
+		for i in 5:
+			var h := Defs.cell_hash(Vector2i(seed_id + i * 31, i * 7 + 5))
+			var vel := Vector2(away * (6.0 + h % 16) * (1.0 if i < 4 else -0.6), -(14.0 + (h >> 5) % 16))
+			var at := pos + vel * age + Vector2(0, 70.0 * age * age)
+			if at.y > pos.y + 5.0:
+				continue  # 땅에 떨어졌다
+			var col := CHIP_COLORS[(h >> 10) % 3]
+			col.a = 1.0 - smoothstep(0.7, 1.0, age / CHIP_SECONDS)
+			_main.draw_rect(Rect2(at.round(), Vector2(2, 1) if (h >> 13) % 3 == 0 else Vector2.ONE), col)
+	for i in 1 + seed_id % 2:
+		var h := Defs.cell_hash(Vector2i(seed_id + 97 + i * 13, 3))
+		var start := 0.1 + 0.15 * i
+		if age < start:
+			continue
+		var t := (age - start) / (LEAF_SECONDS - start)
+		var from := pos + Vector2(float(h % 17) - 8.0, -24.0 - float((h >> 6) % 10))
+		var at := from + Vector2(sin(t * 7.0 + i * 2.0) * 2.5, t * 20.0)   # 살랑살랑 흔들리며 내려온다
+		var col := LEAF_COLORS[(h >> 12) % 3]
+		col.a = 1.0 - smoothstep(0.75, 1.0, t)
+		_main.draw_rect(Rect2(at.round(), Vector2(2, 1)), col)
+	return true
 
 
 ## 생존자들이 설 자리와 지금 하는 동작.
@@ -1169,7 +1212,7 @@ func _survivor_spots() -> Array[Dictionary]:
 			spot["face"] = FACE_RIGHT if left else FACE_LEFT
 			spot["anim"] = "work"
 			spot["hit"] = at + Vector2(-2.0 if left else 2.0, -3.0)
-			spot["hit_fx"] = "fx_thud" if role == "lumberjack" else "fx_spark"
+			spot["hit_fx"] = "fx_chips" if role == "lumberjack" else "fx_spark"   # 나무는 부스러기, 돌은 불꽃
 			out.append(spot)
 			continue
 		var b: Dictionary = GameState.buildings[job]
