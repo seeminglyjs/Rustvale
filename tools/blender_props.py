@@ -121,6 +121,9 @@ def M(name):
             "steel": lambda: material("steel", flat((0.45, 0.47, 0.5, 1))),
             "water": lambda: material("water", flat((0.10, 0.30, 0.42, 1))),
             "fish": lambda: material("fish", noisy((0.30, 0.36, 0.40), (0.62, 0.68, 0.70), 20.0, spec=0.6, rough=0.4)),
+            "pot": lambda: material("pot", noisy((0.05, 0.055, 0.07), (0.20, 0.21, 0.24), 6.0, spec=0.6, rough=0.4)),
+            "stew": lambda: material("stew", flat((0.62, 0.30, 0.10, 1))),
+            "ember": lambda: material("ember", flat((0.9, 0.22, 0.03, 1), 0.6)),
             "gold": lambda: material("gold", flat((0.70, 0.46, 0.08, 1), 0.08)),
             "copper": lambda: material("copper", flat((0.55, 0.22, 0.08, 1))),
         }[name]()
@@ -453,6 +456,31 @@ def herb_garden():
     render("herb_garden", ortho=2.36)
 
 
+def kitchen():
+    """공동 부엌(2x2 칸): 돌 화덕 위 삼발이에 건 무쇠솥, 그릇을 올린 긴 상, 장작더미, 물통."""
+    reset()
+    for i in range(7):                                                  # 돌을 둘러 쌓은 화덕
+        a = i * 6.2832 / 7
+        rock((-0.28 + 0.40 * math.cos(a), 0.22 + 0.40 * math.sin(a), 0.11), (0.17, 0.15, 0.13), 120 + i, sub=1)
+    cyl((-0.28, 0.22, 0.10), 0.22, 0.12, "ember", verts=10)             # 불
+    for i in range(3):                                                  # 삼발이
+        a = i * 2.0944 + 0.5
+        box((-0.28 + 0.24 * math.cos(a), 0.22 + 0.24 * math.sin(a), 0.60), (0.06, 0.06, 1.22), "bark",
+            rot=(0.38 * math.sin(a), -0.38 * math.cos(a), 0.0))
+    cyl((-0.28, 0.22, 0.50), 0.33, 0.30, "pot", verts=12, cap="stew")   # 솥과 끓는 국
+    cyl((-0.28, 0.22, 0.64), 0.37, 0.04, "pot", verts=12, cap="stew")   # 솥 전
+    box((0.52, -0.10, 0.36), (0.52, 1.16, 0.07), "wood")                # 긴 상
+    for x in (0.32, 0.72):
+        for y in (-0.60, 0.40):
+            box((x, y, 0.17), (0.07, 0.07, 0.34), "bark")
+    for i in range(3):                                                  # 그릇
+        cyl((0.52, -0.44 + i * 0.36, 0.44), 0.13, 0.08, "steel", verts=8, cap="stew")
+    for i in range(5):                                                  # 장작더미
+        cyl((-0.60 + (i % 3) * 0.15, -0.60, 0.08 + (i // 3) * 0.14), 0.075, 0.50, "bark", rot=(1.5708, 0, 0.3), verts=8, cap="cut")
+    cyl((0.02, -0.64, 0.18), 0.15, 0.36, "oldwood", verts=10, cap="water")   # 물통
+    render("kitchen", ortho=2.36)
+
+
 def fishing_spot():
     """낚시터(2x2 칸): 말뚝 위에 깐 널마루, 생선을 널어 말리는 대, 기대 세운 낚싯대, 양동이와 통발."""
     reset()
@@ -476,7 +504,7 @@ def fishing_spot():
     render("fishing_spot", ortho=2.36)
 
 
-JOBS = {"cave": cave, "fishing_spot": fishing_spot, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
+JOBS = {"cave": cave, "fishing_spot": fishing_spot, "kitchen": kitchen, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
         "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
 only = sys.argv[sys.argv.index("--") + 2:]          # 이름을 주면 그것만 다시 찍는다
 for job in (only or JOBS):

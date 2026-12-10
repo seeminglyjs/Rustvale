@@ -704,6 +704,11 @@ func _refresh_building_panel() -> void:
 			lines.append("건널 수 있습니다. 원정 시간 -%d%%" % int(Defs.BRIDGE_EXPEDITION * 100.0))
 		elif gs.campfire_level() < Defs.BRIDGE_LEVEL:
 			lines.append("마을 등급 %d부터 고칠 수 있습니다." % Defs.BRIDGE_LEVEL)
+	if type == "kitchen":
+		if gs.cooking():
+			lines.append("밥 짓는 중 — 회복 %d%% 빠르게, 일 능률 +%d%%" % [int((Defs.MEAL_RECOVER - 1.0) * 100.0), int(Defs.MEAL_WORK * 100.0)])
+		else:
+			lines.append("쉬는 중 (식량 %.1f일치, 물 %.1f일치 — 둘 다 %d일치를 넘어야 짓는다)" % [gs.stock_days("food"), gs.stock_days("water"), int(Defs.MEAL_DAYS)])
 	if type == "herb_garden":
 		var have := gs.gear_count("medicine")
 		if have >= Defs.HERB_STOCK:
