@@ -20,3 +20,4 @@ docs/preview_people_sheet.png
 
 # 미리 보기 그림은 게임에 쓰지 않는다 (고도가 만든 가져오기 파일은 올리지 않는다)
 docs/*.import
+__pycache__/

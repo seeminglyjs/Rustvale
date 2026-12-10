@@ -942,22 +942,15 @@ def build_modern():
     for pos in ((6, shop.height - 30), (16, shop.height - 24), (11, shop.height - 40)):
         shop.alpha_composite(crate, pos)
     save(shop, "scrapyard")
-    # 2단계: 창고가 높아지고 앞에 고철 더미. 3단계: 덜 녹슨 큰 창고, 기중기에 매단 엔진
-    def prop(name):
-        cut = outline_alpha(from_render(name, colors=14, contrast=1.25, sharpen=80))
-        return cut.crop(cut.getbbox())
-    heap, hoist = prop("scrap_heap"), prop("scrap_hoist")
-    from PIL import ImageEnhance
-    dull = ImageEnhance.Brightness(ImageEnhance.Color(hoist.convert("RGB")).enhance(0.6)).enhance(0.72)   # 빛바랜 노란 칠
-    hoist = Image.merge("RGBA", (*dull.split(), hoist.getchannel("A")))
+    # 2단계: 창고가 높아지고 상자와 드럼통이 는다. 3단계: 덜 녹슨 큰 창고에 새 지붕, 상자가 높이 쌓인다.
+    # (기중기와 고철 더미를 붙여 봤지만 무엇인지 알아보기 어렵고 건물과 어울리지 않아 뺐다)
     for stage, (H, wall, rust) in ((2, (24, (138, 144, 148, 255), 1.1)), (3, (28, (150, 156, 160, 255), 0.6))):
         shop = weather(box_building(40, 36, H, wall, 46, corrugated=True, roof="shed", roof_color=(120, 126, 130, 255) if stage == 2 else (96, 116, 132, 255),
-                                    broken=0.0, props=("tire", "drum", "planks")), 46, moss=0.3 if stage == 2 else 0.15, rust=rust)
-        for pos in ((6, shop.height - 30), (16, shop.height - 24), (11, shop.height - 40)) + (((22, shop.height - 34),) if stage == 3 else ()):
+                                    broken=0.0, props=("tire", "drum", "planks") + (("drum",) if stage == 2 else ("drum", "drum", "tire"))),
+                       46, moss=0.3 if stage == 2 else 0.15, rust=rust)
+        h = shop.height
+        for pos in ((6, h - 30), (22, h - 34), (16, h - 24), (11, h - 40)) + (((17, h - 50),) if stage == 3 else ()):
             shop.alpha_composite(crate, pos)
-        shop.alpha_composite(heap, (shop.width // 2 + 14, shop.height - 10 - heap.height))
-        if stage == 3:
-            shop.alpha_composite(hoist, (shop.width // 2 - 4, shop.height - 1 - hoist.height))
         save(shop, "scrapyard_%d" % stage)
 
 
