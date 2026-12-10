@@ -21,7 +21,9 @@
 - main 에 직접 올리지 않는다. 브랜치를 만들고 PR 을 거친다.
 - 커밋과 PR 에 Claude 공동 작성자·생성 표시를 넣지 않는다.
 - 게임 창을 띄워 시험하거나 시연할 때는 서브 모니터에서 한다: `godot --path . -- --screen=sub`
-- 시험할 때는 저장 파일(`%APPDATA%\Godot\app_userdata\Rustvale\save.json`)을 앞뒤로 지워 새 게임으로 확인한다.
+- 시험할 때는 새 게임으로 확인한다. 이 PC 에서 실제로 하는 게임이 있으니 저장 파일(`%APPDATA%\Godot\app_userdata\Rustvale\` 의 `save.json`, `save.bak.json`)을
+  지우지 말고 시험 전에 다른 곳으로 옮겨 두었다가 끝나면 되돌린다. `backups\` 폴더는 건드리지 않는다.
+- 바탕화면 바로가기는 `tools/launch.ps1` 을 돈다 (업데이트 → 에셋 가져오기 → 실행, 저장 백업). 다시 만들려면 `powershell -ExecutionPolicy Bypass -File tools\launch.ps1 -Install`.
 
 ## 에셋 라이선스
 
