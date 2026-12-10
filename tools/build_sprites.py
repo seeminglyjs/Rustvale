@@ -356,7 +356,9 @@ def build_from_source():
     save(grounded(tone(tree, sat=0.85, val=0.66, dry=0.35)), "tree")
     save(grounded(tone(tree, sat=0.55, val=0.62, dry=0.9)), "tree_dry")
 
-    save(prop_sprite("rubble", colors=10), "rock")   # 잔해 더미: 블렌더 렌더
+    for i in range(3):                              # 바위 세 가지 (블렌더 렌더). rock 은 건설 메뉴 등에서 쓰는 대표 그림
+        save(prop_sprite("rock_%d" % i, colors=10, contrast=1.3), "rock_%d" % i)
+    save(prop_sprite("rock_0", colors=10, contrast=1.3), "rock")
     save(tone(half(anchored(load("exterior-props/StreetLamp2.png"), 20, 94)), sat=0.6), "lamp")
     save(tone(half(anchored(load("exterior-props/crate.png"), 24, 47)), sat=0.6), "crate")
 
@@ -637,14 +639,15 @@ def prop_sprite(name, colors=12, contrast=1.25, shadow=True):
 
 def build_cave():
     """동굴 입구(2x2 칸). 다른 소품보다 크게 찍은 렌더라서 테두리에 맞춰 잘라 바닥에 놓는다."""
-    cut = from_render("cave")
-    cut = cut.crop(cut.getbbox())
-    W, H = 64, cut.height + 6
-    im, d = canvas(W, H)
-    x0 = (W - cut.width) // 2
-    d.ellipse((x0 + 2, H - 15, x0 + cut.width + 5, H - 1), fill=(14, 18, 14, 120))   # 땅에 떨어진 그림자
-    im.alpha_composite(cut, (x0, H - cut.height - 3))
-    save(outline_alpha(im), "cave")
+    for name in ("cave", "cave_1"):
+        cut = from_render(name)
+        cut = cut.crop(cut.getbbox())
+        W, H = 64, cut.height + 6
+        im, d = canvas(W, H)
+        x0 = (W - cut.width) // 2
+        d.ellipse((x0 + 2, H - 15, x0 + cut.width + 5, H - 1), fill=(14, 18, 14, 120))   # 땅에 떨어진 그림자
+        im.alpha_composite(cut, (x0, H - cut.height - 3))
+        save(outline_alpha(im), name)
 
 
 # --- 현대식 건물 (아포칼립스 이전의 콘크리트 건물, 함석 판잣집) -----------------
@@ -1299,6 +1302,12 @@ def main():
     build_garden()
     build_woodpile()
     build_cave()
+    for item in ("log", "ore", "bucket"):          # 사람이 들고 나르는 짐
+        cut = from_render("carry_" + item, colors=6, sharpen=60)
+        cut = cut.crop(cut.getbbox())
+        im, _ = canvas(cut.width + 2, cut.height + 2)
+        im.alpha_composite(cut, (1, 1))
+        save(outline_alpha(im), "carry_" + item)
     build_person()
     build_fx()
     build_modern()  # 원본 집으로 만든 쉼터·작업장·폐건물을 현대식 건물로 덮어쓴다
