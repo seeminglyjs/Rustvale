@@ -516,8 +516,8 @@ const BUILDINGS := {
 		"buildable": true,
 		"size": 1,
 		"cost": {"scrap": 3, "wood": 2},
-		"growth": 1.0,
-		"max_level": 1,
+		"growth": 2.0,
+		"max_level": 3,
 		"slots": 0,
 		"repeat": true,
 	},
@@ -527,8 +527,8 @@ const BUILDINGS := {
 		"buildable": true,
 		"size": 1,
 		"cost": {"scrap": 5, "wood": 10},
-		"growth": 1.0,
-		"max_level": 1,
+		"growth": 2.0,
+		"max_level": 3,
 		"slots": 0,
 		"walkable": true,
 	},
@@ -819,9 +819,9 @@ static func sprite_name(type: String, level: int) -> String:
 	if type == "cave" and level >= 2:
 		return "cave_deep"
 	if type == "wall":
-		return "wall"   # 건설 메뉴와 놓을 때 보이는 그림(기둥과 양쪽 조각). 마을에서는 화면이 이웃을 보고 조각을 이어 붙인다
+		return "wall" if level <= 1 else "wall_%d" % mini(level, 3)   # 건설 메뉴와 놓을 때 보이는 그림(기둥과 양쪽 조각). 마을에서는 화면이 이웃을 보고 조각을 이어 붙인다
 	if type == "gate":
-		return "gate_x"      # 방향은 화면이 옆의 벽을 보고 고른다
+		return ("gate" if level <= 1 else "gate_%d" % mini(level, 3)) + "_x"      # 방향은 화면이 옆의 벽을 보고 고른다
 	if STAGED.has(type):
 		var stage := building_stage(level)
 		return type if stage == 1 else "%s_%d" % [type, stage]
@@ -836,6 +836,8 @@ static func building_stage(level: int) -> int:
 	return 1 if level < STAGE_LEVELS[0] else (2 if level < STAGE_LEVELS[1] else 3)
 
 
+## 벽·출입문의 단계 이름 (레벨 1~3)
+const FENCE_STAGES: Array[String] = ["", "널과 함석", "철판을 덧댐", "철조망을 두름"]
 const STORAGE_HINT := "저장하는 건물을 더 짓거나 레벨을 올리세요."
 
 ## 그 건물이 쌓아 둘 수 있는 양 (레벨에 비례)
