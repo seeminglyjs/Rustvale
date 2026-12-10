@@ -47,6 +47,7 @@ const FACE_LEFT := 3
 const WORK_FPS := 6.0
 const WORK_SLOTS := 7  # 작업 4장 뒤에 숨 고르는 3칸
 const WORK_HIT_FRAME := 1
+const WALK_SPEED := 22.0      # 나무꾼·광부가 다음 일감으로 걸어가는 빠르기 (px/초)
 const HAUL_SPEED := 15.0      # 짐 나르는 사람이 걷는 빠르기 (px/초)
 const WATER_SEARCH := 18      # 난로에서 이만큼 떨어진 칸까지 물가를 찾는다
 ## 임펙트(pixelfx): 장 수, 한 장 크기, 기준점
@@ -77,6 +78,7 @@ var _fx: Array[Dictionary] = []      # 지금 재생 중인 임펙트 {name, pos
 var _hit_cycle := {}                 # 생존자 이름 → 마지막으로 임펙트를 낸 작업 회차
 var _haulers := {}                   # 일자리 없는 일꾼 이름 → 나르는 상태 {phase, pos, to, wait, carry, next, trip, dir}
 var _shore := {}                     # 난로 칸 → 가장 가까운 물가 (없으면 Vector2.INF)
+var _walkers := {}                   # 나무꾼·광부 이름 → {pos, t}: 다음 나무·바위·굴까지 걸어가는 중인 자리
 var _gather_seen := {}               # "tree"/"rock" → {id, pos}: 사라지면 그 자리에 먼지를 낸다
 
 var _back: Node2D
@@ -1334,14 +1336,36 @@ func _survivor_spots() -> Array[Dictionary]:
 				spot["sort"] = 12.0   # 다리 위: 발은 상판 가운데에 있지만 다리 그림보다 앞에 그린다
 			out.append(spot)
 			continue
-		if job != 0 and role == "miner" and not GameState.is_helping(s) and GameState.buildings[job]["type"] == "cave":
-			continue  # 굴 안에 들어가 캐는 중이라 보이지 않는다 (입구가 반짝인다 → _draw_cave_work)
 		if job != 0 and (role == "lumberjack" or role == "miner") and not GameState.is_helping(s):
 			# 밑동 왼쪽(둘째 사람은 오른쪽)에 서서 그쪽을 보고 친다
 			var at := _gather_point(job)
 			var left := k % 2 == 0
-			# 몸이 밑동에 겹치지 않게 한 걸음 떨어져서, 연장 끝이 밑동 옆구리에 닿는다
-			spot["pos"] = at + Vector2(-11.0 if left else 11.0, 2.0 + (k / 2) * 3.0)
+			var in_cave: bool = GameState.buildings[job]["type"] == "cave"
+			# 몸이 밑동에 겹치지 않게 한 걸음 떨어져서, 연장 끝이 밑동 옆구리에 닿는다. 굴은 입구로 들어간다.
+			var stand := at if in_cave else at + Vector2(-11.0 if left else 11.0, 2.0 + (k / 2) * 3.0)
+			# 다음 나무·바위·굴까지는 걸어서 간다 (강 건너면 다리로)
+			var w: Dictionary = _walkers.get(s["name"], {"pos": stand, "t": _time})
+			var dt := clampf(_time - float(w["t"]), 0.0, 0.1)
+			var here: Vector2 = w["pos"]
+			var route := _bridge_route(here, stand)
+			var bridge := _bridge_center()
+			var on_deck := bridge != Vector2.INF and absf(here.x - bridge.x) <= BRIDGE_HALF and absf(here.y - bridge.y - BRIDGE_DECK) < 3.0
+			var next: Vector2 = stand
+			if not route.is_empty():
+				next = route[1] if on_deck else route[0]
+			var moved := here.move_toward(next, WALK_SPEED * dt)
+			_walkers[s["name"]] = {"pos": moved, "t": _time}
+			if moved.distance_to(stand) > 0.5:
+				spot["pos"] = moved
+				spot["anim"] = "walk"
+				spot["face"] = _face_of(next - here)
+				if on_deck:
+					spot["sort"] = 12.0
+				out.append(spot)
+				continue
+			if in_cave:
+				continue  # 굴 안에 들어가 캐는 중이라 보이지 않는다 (입구가 반짝인다 → _draw_cave_work)
+			spot["pos"] = stand
 			spot["face"] = FACE_RIGHT if left else FACE_LEFT
 			spot["anim"] = "work"
 			spot["hit"] = at + Vector2(-3.0 if left else 3.0, -4.0)
