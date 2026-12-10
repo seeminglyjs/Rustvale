@@ -510,6 +510,28 @@ const BUILDINGS := {
 		"flat": true,
 		"repeat": true,
 	},
+	"wall": {
+		"name": "벽",
+		"desc": "함석과 널을 덧대 세운 울. 나란히 놓으면 저절로 이어진다. 사람은 돌아서 다닌다.",
+		"buildable": true,
+		"size": 1,
+		"cost": {"scrap": 3, "wood": 2},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 0,
+		"repeat": true,
+	},
+	"gate": {
+		"name": "출입문",
+		"desc": "벽 사이에 놓는 문. 열려 있어서 사람이 지나다닌다. 옆의 벽을 따라 방향이 정해진다.",
+		"buildable": true,
+		"size": 1,
+		"cost": {"scrap": 5, "wood": 10},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 0,
+		"walkable": true,
+	},
 	"lamp": {
 		"name": "가로등",
 		"desc": "밤길을 밝힌다. 아직은 장식이다.",
@@ -602,7 +624,7 @@ const BUILDINGS := {
 const BUILD_CATEGORIES: Array[Dictionary] = [
 	{"id": "living", "name": "주거", "types": ["shelter"]},
 	{"id": "production", "name": "생산", "types": ["garden", "fishing_spot", "water_collector", "scrapyard", "woodpile", "herb_garden", "kitchen", "nursery"]},
-	{"id": "decor", "name": "꾸미기", "types": ["path", "lamp", "crate"]},
+	{"id": "decor", "name": "꾸미기", "types": ["path", "wall", "gate", "lamp", "crate"]},
 ]
 
 ## 자동 배치 순서. 한 바퀴에 한 명씩 돌아가며 채운다.
@@ -796,6 +818,10 @@ static func sprite_name(type: String, level: int) -> String:
 		return "bridge_broken" if level <= 1 else "bridge_fixed"
 	if type == "cave" and level >= 2:
 		return "cave_deep"
+	if type == "wall":
+		return "wall"   # 건설 메뉴와 놓을 때 보이는 그림(기둥과 양쪽 조각). 마을에서는 화면이 이웃을 보고 조각을 이어 붙인다
+	if type == "gate":
+		return "gate_x"      # 방향은 화면이 옆의 벽을 보고 고른다
 	if STAGED.has(type):
 		var stage := building_stage(level)
 		return type if stage == 1 else "%s_%d" % [type, stage]
