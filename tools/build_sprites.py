@@ -640,7 +640,7 @@ def prop_sprite(name, colors=12, contrast=1.25, shadow=True):
 def build_herb_garden():
     """약초밭(2x2 칸): 블렌더 렌더. 둘레의 텃밭·나무와 어울리게 채도를 조금 낮춘다."""
     from PIL import ImageEnhance
-    top = prop_sprite("herb_garden", colors=16, contrast=1.2)
+    top = prop_sprite("herb_garden", colors=28, contrast=1.2)   # 색을 넉넉히 둬야 보라 꽃이 나무 색에 묻히지 않는다
     alpha = top.getchannel("A")
     rgb = ImageEnhance.Color(top.convert("RGB")).enhance(0.9)
     save(Image.merge("RGBA", (*rgb.split(), alpha)), "herb_garden")
