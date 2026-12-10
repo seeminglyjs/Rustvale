@@ -1416,15 +1416,55 @@ func _survivor_spots() -> Array[Dictionary]:
 			spot["anim"] = "walk" if moving else "idle"
 		else:
 			var n := Defs.building_size(b["type"])
-			var along := (k + 0.8) * 11.0
-			pos = base + Vector2(-along, -along * 0.5 + 5.0) - dir * swing * minf(7.0, n * 3.0)
-			dir = -dir
-			# 멈추면 건물 쪽을 보고 일한다: 사람에 따라 옆모습(오른쪽)이거나 등을 보인다
-			spot["face"] = _face_of(dir * cos(t)) if moving else (FACE_BACK if (hs + k) % 2 == 1 else FACE_RIGHT)
+			# 건물 그림 밖, 둘레의 빈 칸에 선다 (다른 건물·나무·물이 있는 칸은 피한다). 그 변을 따라서만 조금 오간다.
+			var stand := _work_stand(b, k)
+			var sx: float = stand["side"]
+			dir = Vector2(sx * HALF_W, -HALF_H if stand["front"] else HALF_H).normalized()
+			pos = stand["pos"] + dir * swing * 3.0
+			# 멈추면 건물 쪽을 보고 일한다: 앞쪽에 섰으면 옆모습이거나 등을, 뒤쪽에 섰으면 옆모습이거나 앞을 보인다
+			var toward := FACE_LEFT if sx > 0.0 else FACE_RIGHT
+			spot["face"] = _face_of(dir * cos(t)) if moving else ((FACE_BACK if stand["front"] else FACE_FRONT) if (hs + k) % 2 == 1 else toward)
 			spot["anim"] = "walk" if moving else "work"
 		spot["pos"] = pos
 		out.append(spot)
 	return out
+
+
+## 건물 b 에서 일하는 k 번째 사람이 설 자리 { pos, side(-1 왼쪽 / 1 오른쪽), front(건물 앞쪽인지) }.
+## 건물에 맞닿은 칸 가운데 비어 있는 칸을 앞쪽(아래 변, 아래 꼭짓점에 가까운 칸)부터 고른다.
+## 맞닿은 칸이 모두 막혀 있으면 왼쪽 아래 변 앞에 선다.
+func _work_stand(b: Dictionary, k: int) -> Dictionary:
+	var n := Defs.building_size(b["type"])
+	var x := int(b["x"])
+	var y := int(b["y"])
+	var cells: Array = []
+	for i in range(n - 1, -1, -1):
+		cells.append([Vector2i(x + i, y + n), -1.0, true])    # 왼쪽 아래 변 앞
+		cells.append([Vector2i(x + n, y + i), 1.0, true])     # 오른쪽 아래 변 앞
+	for i in range(n - 1, -1, -1):
+		cells.append([Vector2i(x - 1, y + i), -1.0, false])   # 왼쪽 위 변 뒤
+		cells.append([Vector2i(x + i, y - 1), 1.0, false])    # 오른쪽 위 변 뒤
+	var free: Array = cells.filter(func(c: Array) -> bool: return not Defs.is_water(c[0]) and GameState.building_at(c[0]) < 0)
+	if free.is_empty():
+		var along := (k + 0.8) * 11.0
+		return {"pos": _building_base(b) + Vector2(-along - 5.0, -along * 0.5 + 10.0), "side": -1.0, "front": true}
+	# 바로 앞(화면 아래쪽) 칸에 나무나 건물이 있으면 그 그림에 가려진다. 가려지지 않는 칸이 있으면 그 칸만 쓴다.
+	var clear: Array = free.filter(func(c: Array) -> bool:
+		for front: Vector2i in [Vector2i(1, 1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(2, 2)]:
+			var id := GameState.building_at(c[0] + front)
+			if id >= 0 and id != GameState.building_at(Vector2i(x, y)):
+				return false
+		return true)
+	if not clear.is_empty():
+		free = clear
+	var pick: Array = free[k % free.size()]
+	var cell: Vector2i = pick[0]
+	# 칸 한가운데에서 건물 쪽으로 조금 다가선다 (여러 명이 같은 칸에 서면 조금씩 비켜 선다)
+	@warning_ignore("integer_division")
+	var crowd := float(k / free.size()) * 5.0
+	var center := Vector2((cell.x - cell.y) * HALF_W, (cell.x + cell.y + 1) * HALF_H)
+	var lean := Vector2(-float(pick[1]) * 3.0, -1.5 if pick[2] else 1.5)
+	return {"pos": center + lean + Vector2(crowd, crowd * 0.5), "side": pick[1], "front": pick[2]}
 
 
 ## 움직이는 방향에 맞는 시트 줄. 등각 화면이라 대부분 옆모습이고, 거의 위아래로 갈 때만 앞·뒤를 쓴다.
