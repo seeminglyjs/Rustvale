@@ -304,7 +304,8 @@ func workers_at(id: int) -> Array[String]:
 
 func _new_survivor(survivor_name: String, joined: float, role := "worker") -> Dictionary:
 	return {"name": survivor_name, "job": -1, "joined": joined, "away": false,
-			"role": role if Defs.ROLES.has(role) else "worker", "xp": {}, "progress": 0.0}
+			"role": role if Defs.ROLES.has(role) else "worker", "xp": {}, "progress": 0.0,
+			"health": 100.0, "sick": false}
 
 
 # --- 직업 --------------------------------------------------------------------
@@ -343,6 +344,8 @@ func set_role(index: int, role: String) -> bool:
 func activity_of(s: Dictionary) -> String:
 	if s["away"]:
 		return "원정 중"
+	if is_sick(s):
+		return "앓아누워 쉬는 중"
 	if is_helping(s):
 		var where := "물 긷기"
 		if buildings.has(s["job"]):
@@ -369,6 +372,8 @@ func activity_of(s: Dictionary) -> String:
 
 ## 화면에서 그 사람이 서 있을 건물 id (없으면 난로 0)
 func work_building(s: Dictionary) -> int:
+	if is_sick(s):
+		return 0
 	match acting_role(s):
 		"lumberjack":
 			return maxi(int(gather_targets.get("tree", -1)), 0)
@@ -452,6 +457,8 @@ func _tick_roles(seconds: float) -> void:
 		if s["away"]:
 			s["xp"]["scout"] = role_xp(s, "scout") + seconds
 			continue
+		if is_sick(s):
+			continue
 		if role == "scout" or is_helping(s):
 			continue  # 원정대는 원정을 나가야 경험이 쌓인다. 일손을 돕는 동안에는 제 일의 경험이 쌓이지 않는다
 		var before := role_level(s)
@@ -462,7 +469,7 @@ func _tick_roles(seconds: float) -> void:
 			continue
 		var type := "tree" if role == "lumberjack" else "rock"
 		var need := Defs.CHOP_SECONDS if role == "lumberjack" else Defs.MINE_SECONDS
-		s["progress"] = float(s["progress"]) + seconds * _haul * efficiency * _gather_speed(role)
+		s["progress"] = float(s["progress"]) + seconds * _haul * efficiency * _gather_speed(role) * health_work(s)
 		while true:
 			var target := _gather_target(type)
 			var in_cave: bool = target >= 0 and buildings[target]["type"] == "cave"
@@ -474,6 +481,9 @@ func _tick_roles(seconds: float) -> void:
 				buildings.erase(target)
 				_rebuild_occupied()
 				removed = true
+			if randf() < Defs.INJURY_CHANCE:
+				_hurt(s, Defs.INJURY_HEALTH)
+				_notice("%s이(가) %s 다쳤습니다." % [s["name"], "나무를 베다" if role == "lumberjack" else "돌을 캐다"])
 			if role == "miner" and randf() < ore_chance(s, in_cave):
 				var found_id := Defs.roll_mineral()
 				minerals[found_id] = int(minerals.get(found_id, 0)) + 1
@@ -677,7 +687,7 @@ func assign_jobs() -> void:
 	var pool: Array = []  # 일꾼 먼저, 그다음 급할 때 도울 사람들 (쉬는 원정대 → 광부 → 나무꾼)
 	for role: String in ["worker", "scout", "miner", "lumberjack"]:
 		for s in survivors:
-			if role_of(s) == role and not s.get("away", false):
+			if role_of(s) == role and not s.get("away", false) and not is_sick(s):
 				pool.append(s)
 	for s in survivors:
 		was_helping[s["name"]] = bool(s.get("helping", false))
@@ -711,8 +721,8 @@ func assign_jobs() -> void:
 		var limit := NEED_RUNWAY * (1.0 if not helper else (0.5 if was_helping[s["name"]] else 0.25))
 		# 나무꾼의 목재가 곧 연료라서, 나무꾼은 연료 때문에는 돕지 않고 목재가 넉넉할 때만 돕는다
 		var keeps_wood := role_of(s) == "lumberjack"
-		if keeps_wood and float(res.get("wood", 0.0)) < HELP_WOOD_STOCK:
-			continue
+		if keeps_wood and float(res.get("wood", 0.0)) < HELP_WOOD_STOCK and not starving:
+			continue  # (식량이나 물이 아예 바닥났으면 목재가 없어도 돕는다)
 		var target := -1
 		# 모자라는 것 가운데 쌓아 둔 양이 가장 빨리 바닥날 것부터 (넉넉히 쌓였으면 건너뛴다)
 		var needs: Array = []
@@ -813,15 +823,98 @@ func is_raining() -> bool:
 
 ## 생존자의 건강 상태 [글, 나쁜 상태인지]. 지금은 마을 형편(물·식량·불)에서 나온다.
 func health_of(s: Dictionary) -> Array:
+	var hp := health(s)
+	var state := "건강"
+	if is_sick(s):
+		state = "앓아누움"
+	elif hp < Defs.HEALTH_ILL:
+		state = "아픔"
+	elif hp < Defs.HEALTH_TIRED:
+		state = "지침"
+	var text := "%s %d" % [state, int(round(hp))]
 	if s.get("away", false):
-		return ["알 수 없음 (원정 중)", false]
+		return [text + " (원정 중)", hp < Defs.HEALTH_TIRED]
+	var why: PackedStringArray = []
 	if float(res.get("water", 0.0)) <= 0.0:
-		return ["목마름", true]
+		why.append("목마름")
 	if float(res.get("food", 0.0)) <= 0.0:
-		return ["굶주림", true]
+		why.append("굶주림")
 	if not fire_lit:
-		return ["추위에 떪", true]
-	return ["건강", false]
+		why.append("추위에 떪")
+	if not why.is_empty():
+		text += " · " + ", ".join(why)
+	elif hp < 100.0:
+		text += " · 회복 중"
+	if not is_sick(s) and health_work(s) < 1.0:
+		text += " (일 능률 %d%%)" % int(round(health_work(s) * 100.0))
+	return [text, hp < Defs.HEALTH_TIRED or not why.is_empty()]
+
+
+func health(s: Dictionary) -> float:
+	return float(s.get("health", 100.0))
+
+
+## 앓아누워서 일을 못 하는지 (마을에 있을 때만)
+func is_sick(s: Dictionary) -> bool:
+	return bool(s.get("sick", false)) and not s.get("away", false)
+
+
+## 건강에 따른 일 능률 배수
+func health_work(s: Dictionary) -> float:
+	if is_sick(s):
+		return 0.0
+	if starving or not fire_lit:
+		return 1.0  # 지금 굶거나 추운 동안에는 마을 전체 능률이 이미 깎여 있다. 건강은 그 뒤에 남는 후유증이다
+	var hp := health(s)
+	if hp < Defs.HEALTH_ILL:
+		return Defs.HEALTH_ILL_WORK
+	return Defs.HEALTH_TIRED_WORK if hp < Defs.HEALTH_TIRED else 1.0
+
+
+## 마을에 있으면서 일할 수 있는(앓아눕지 않은) 사람 수
+func _able_count() -> int:
+	var n := 0
+	for s in survivors:
+		if not s.get("away", false) and not s.get("sick", false):
+			n += 1
+	return n
+
+
+func _hurt(s: Dictionary, amount: float) -> void:
+	s["health"] = clampf(health(s) - amount, 0.0, 100.0)
+
+
+## 사람마다 건강을 깎거나 회복시킨다. 앓아눕거나 일어나면 일손을 다시 나눈다.
+func _tick_health(seconds: float) -> void:
+	var loss := 0.0
+	if float(res.get("water", 0.0)) <= 0.0:
+		loss += Defs.HEALTH_THIRST
+	if float(res.get("food", 0.0)) <= 0.0:
+		loss += Defs.HEALTH_HUNGER
+	if not fire_lit:
+		loss += Defs.HEALTH_COLD * (2.0 if is_night() else 1.0)
+	var changed := false
+	for s in survivors:
+		if s.get("away", false):
+			continue  # 원정 중에는 들고 나간 것으로 버틴다
+		var before := health_work(s)
+		if loss > 0.0:
+			# 굶주림·목마름·추위만으로는 앓아눕기 직전까지만 깎인다 (다치거나 원정까지 겹쳐야 눕는다)
+			s["health"] = maxf(health(s) - loss * seconds, minf(health(s), Defs.HEALTH_SICK))
+		else:
+			s["health"] = minf(health(s) + Defs.HEALTH_RECOVER * (2.0 if s.get("sick", false) else 1.0) * seconds, 100.0)
+		if not s.get("sick", false) and health(s) < Defs.HEALTH_SICK and _able_count() > 1:
+			# 마지막 한 사람은 아파도 눕지 않는다 (모두 누우면 마을이 다시 일어설 수 없다)
+			s["sick"] = true
+			_notice("%s이(가) 앓아누웠습니다. 나을 때까지 일을 못 합니다." % s["name"])
+		elif s.get("sick", false) and health(s) >= Defs.HEALTH_BACK:
+			s["sick"] = false
+			_notice("%s이(가) 자리에서 일어났습니다." % s["name"])
+		if health_work(s) != before:
+			changed = true
+	if changed:
+		assign_jobs()
+		_update_rates()
 
 
 func simulate(seconds: float) -> void:
@@ -857,6 +950,7 @@ func simulate(seconds: float) -> void:
 	if not was_starving and starving:
 		_notice("식량이나 물이 바닥났습니다.")
 
+	_tick_health(seconds)
 	_tick_roles(seconds)
 	_tick_expeditions(seconds)
 
@@ -886,9 +980,9 @@ func _update_rates() -> void:
 	var idle := 0
 	var idle_power := 0.0
 	for s in survivors:
-		if s["away"] or acting_role(s) != "worker":
+		if s["away"] or acting_role(s) != "worker" or is_sick(s):
 			continue
-		var skill := Defs.HELP_SKILL if is_helping(s) else 1.0 + Defs.WORKER_BONUS_PER_LEVEL * (role_level(s) - 1)
+		var skill := (Defs.HELP_SKILL if is_helping(s) else 1.0 + Defs.WORKER_BONUS_PER_LEVEL * (role_level(s) - 1)) * health_work(s)
 		if buildings.has(s["job"]):
 			power[s["job"]] = float(power.get(s["job"], 0.0)) + skill
 		else:
@@ -926,10 +1020,10 @@ func _update_rates() -> void:
 		var level := role_level(s)
 		match acting_role(s):
 			"lumberjack":
-				var speed := _haul * efficiency * _gather_speed("lumberjack") * (1.0 if gather_targets["tree"] >= 0 else Defs.EDGE_SPEED)
+				var speed := health_work(s) * _haul * efficiency * _gather_speed("lumberjack") * (1.0 if gather_targets["tree"] >= 0 else Defs.EDGE_SPEED)
 				r["wood"] += (Defs.WOOD_PER_TREE + Defs.WOOD_PER_LEVEL * (level - 1)) / Defs.CHOP_SECONDS * speed
 			"miner":
-				var speed := _haul * efficiency * _gather_speed("miner") * (1.0 if gather_targets["rock"] >= 0 else Defs.EDGE_SPEED)
+				var speed := health_work(s) * _haul * efficiency * _gather_speed("miner") * (1.0 if gather_targets["rock"] >= 0 else Defs.EDGE_SPEED)
 				r["scrap"] += (Defs.SCRAP_PER_CAVE if mining_cave() else Defs.SCRAP_PER_ROCK) / Defs.MINE_SECONDS * speed
 
 	# 목재가 바닥나면 장작 패는 곳은 들어오는 만큼만 돌아간다
@@ -1064,6 +1158,7 @@ func _finish_expedition(e: Dictionary) -> void:
 	for s in survivors:
 		if members.has(s["name"]):
 			s["away"] = false
+			_hurt(s, Defs.EXPEDITION_WEAR)   # 원정은 고되다
 	reports.append({"dest": e["dest"], "members": members, "loot": loot, "gear": found, "poor": poor, "minerals": rare})
 	assign_jobs()
 	_notice("%s 원정대가 돌아왔습니다." % def["name"])
@@ -1181,6 +1276,8 @@ func load_game() -> bool:
 		var loaded := _new_survivor(String(s["name"]), float(s.get("joined", 0.0)), String(s.get("role", "worker")))
 		loaded["away"] = bool(s.get("away", false))
 		loaded["progress"] = float(s.get("progress", 0.0))
+		loaded["health"] = clampf(float(s.get("health", 100.0)), 0.0, 100.0)
+		loaded["sick"] = bool(s.get("sick", false))
 		for role: String in s.get("xp", {}):
 			if Defs.ROLES.has(role):
 				loaded["xp"][role] = float(s["xp"][role])

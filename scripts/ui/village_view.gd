@@ -972,7 +972,7 @@ func _tick_haulers(delta: float) -> void:
 	var here := {}
 	var k := 0
 	for s in GameState.survivors:
-		if s.get("away", false) or GameState.acting_role(s) != "worker" or GameState.buildings.has(s["job"]):
+		if s.get("away", false) or GameState.acting_role(s) != "worker" or GameState.buildings.has(s["job"]) or GameState.is_sick(s):
 			continue
 		var who: String = s["name"]
 		here[who] = true
