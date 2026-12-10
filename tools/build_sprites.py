@@ -646,6 +646,15 @@ def build_herb_garden():
     save(Image.merge("RGBA", (*rgb.split(), alpha)), "herb_garden")
 
 
+def build_nursery():
+    """식림지(2x2 칸): 블렌더 렌더."""
+    from PIL import ImageEnhance
+    top = prop_sprite("nursery", colors=20, contrast=1.2)
+    alpha = top.getchannel("A")
+    rgb = ImageEnhance.Color(top.convert("RGB")).enhance(0.9)
+    save(Image.merge("RGBA", (*rgb.split(), alpha)), "nursery")
+
+
 def build_kitchen():
     """공동 부엌(2x2 칸): 블렌더 렌더."""
     from PIL import ImageEnhance
@@ -1348,6 +1357,7 @@ def main():
     build_herb_garden()
     build_fishing_spot()
     build_kitchen()
+    build_nursery()
     for item in ("log", "ore", "bucket"):          # 사람이 들고 나르는 짐
         cut = from_render("carry_" + item, colors=6, sharpen=60)
         cut = cut.crop(cut.getbbox())
