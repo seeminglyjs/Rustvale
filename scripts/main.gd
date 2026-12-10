@@ -702,6 +702,14 @@ func _refresh_building_panel() -> void:
 			lines.append("건널 수 있습니다. 원정 시간 -%d%%" % int(Defs.BRIDGE_EXPEDITION * 100.0))
 		elif gs.campfire_level() < Defs.BRIDGE_LEVEL:
 			lines.append("마을 등급 %d부터 고칠 수 있습니다." % Defs.BRIDGE_LEVEL)
+	if type == "herb_garden":
+		var have := gs.gear_count("medicine")
+		if have >= Defs.HERB_STOCK:
+			lines.append("약이 %d개 모여서 쉬는 중" % have)
+		elif gs.herb_power() > 0.0:
+			lines.append("다음 약까지 %s (가진 약 %d/%d)" % [Defs.format_minutes((Defs.HERB_SECONDS - gs.herb_progress) / gs.herb_power()), have, Defs.HERB_STOCK])
+		else:
+			lines.append("일꾼이 없어 멈춤 (가진 약 %d/%d)" % [have, Defs.HERB_STOCK])
 	if type == "cave":
 		var miners: PackedStringArray = []
 		for s in gs.survivors:

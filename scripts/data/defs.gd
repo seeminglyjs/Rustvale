@@ -397,6 +397,17 @@ const BUILDINGS := {
 		"produce": {"food": 0.14},
 		"consume": {"water": 0.02},
 	},
+	"herb_garden": {
+		"name": "약초밭",
+		"desc": "약초를 길러 말려서 약을 만든다. 물을 조금 쓴다. 약이 셋 모이면 쉰다.",
+		"buildable": true,
+		"size": 2,
+		"cost": {"scrap": 25, "wood": 30},
+		"growth": 1.6,
+		"slots": 1,
+		"consume": {"water": 0.01},
+		"makes_gear": "medicine",
+	},
 	"water_collector": {
 		"name": "빗물 수집기",
 		"desc": "비가 올 때만 빗물을 모은다. 비가 그치면 일꾼은 다른 일을 한다.",
@@ -531,12 +542,12 @@ const BUILDINGS := {
 ## 건축 메뉴의 종류별 탭과 그 안의 건물 순서
 const BUILD_CATEGORIES: Array[Dictionary] = [
 	{"id": "living", "name": "주거", "types": ["shelter"]},
-	{"id": "production", "name": "생산", "types": ["garden", "water_collector", "scrapyard", "woodpile"]},
+	{"id": "production", "name": "생산", "types": ["garden", "water_collector", "scrapyard", "woodpile", "herb_garden"]},
 	{"id": "decor", "name": "꾸미기", "types": ["path", "lamp", "crate"]},
 ]
 
 ## 자동 배치 순서. 한 바퀴에 한 명씩 돌아가며 채운다.
-const JOB_PRIORITY: Array[String] = ["water_collector", "garden", "woodpile", "scrapyard"]
+const JOB_PRIORITY: Array[String] = ["water_collector", "garden", "woodpile", "herb_garden", "scrapyard"]
 
 # --- 원정 ---------------------------------------------------------------------
 
@@ -603,6 +614,9 @@ const GEAR := {
 	"medicine": {"name": "약", "desc": "생존자 메뉴에서 아픈 사람에게 주면 건강 +45. 앓아누운 사람은 바로 일어난다. 쓰면 없어진다"},
 }
 const GEAR_ORDER: Array[String] = ["backpack", "boots", "tools", "medicine"]
+## 약초밭에서 일꾼 한 명이 약 하나를 만드는 데 걸리는 시간(초, 게임 하루 반)과 약초밭이 쌓아 두는 약의 수
+const HERB_SECONDS := 2160.0
+const HERB_STOCK := 3
 ## 약 하나가 올려 주는 건강
 const MEDICINE_HEAL := 45.0
 const BACKPACK_BONUS := 0.2
