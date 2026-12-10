@@ -192,6 +192,8 @@ const PENALTY_STARVING := 0.6
 
 ## 새 생존자가 찾아오는 간격(초). 쉼터에 자리가 있고 식량·물이 남아 있어야 한다.
 const ARRIVAL_SECONDS := 1440.0  # 하루에 한 번
+## 이 인원을 넘으면 새 식구가 사람 수에 비례해 뜸하게 온다 (8명이면 이틀에 한 번, 16명이면 나흘에 한 번)
+const ARRIVAL_POP := 4.0
 
 ## 땅 격자. 칸 (x, y) 는 화면에서 ((x - y) * TILE_W / 2, (x + y) * TILE_H / 2) 에 놓인다.
 ## 띠가 가로로 길기 때문에 땅은 "|x - y| 가 land_half_width 이하, x + y 가 land_rows 범위 안"인 칸들이다.
