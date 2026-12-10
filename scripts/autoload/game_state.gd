@@ -1264,6 +1264,15 @@ func storage_cap(k: String) -> float:
 	return float(caps.get(k, INF))
 
 
+## 그 비용 가운데 저장 한도보다 커서, 지금 한도로는 다 모을 수 없는 자원들
+func over_storage(cost: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	for k: String in cost:
+		if caps.has(k) and float(cost[k]) > float(caps[k]) and float(res.get(k, 0.0)) < float(cost[k]):
+			out.append(k)
+	return out
+
+
 func storage_full(k: String) -> bool:
 	return caps.has(k) and float(res.get(k, 0.0)) >= float(caps[k]) - 0.5
 

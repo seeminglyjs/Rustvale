@@ -810,6 +810,8 @@ static func building_stage(level: int) -> int:
 	return 1 if level < STAGE_LEVELS[0] else (2 if level < STAGE_LEVELS[1] else 3)
 
 
+const STORAGE_HINT := "저장하는 건물을 더 짓거나 레벨을 올리세요."
+
 ## 그 건물이 쌓아 둘 수 있는 양 (레벨에 비례)
 static func storage(type: String, level: int) -> Dictionary:
 	var out := {}
