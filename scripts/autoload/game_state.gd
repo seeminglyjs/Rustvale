@@ -27,6 +27,9 @@ const NEED_MARGIN := 0.005
 const NEED_RUNWAY := 720.0
 ## 일꾼 배치를 다시 살피는 간격(초): 쌓인 양에 따라 급한 일이 바뀐다
 const REASSIGN_SECONDS := 60.0
+## 식량·물은 이만큼(며칠치) 쌓이면 더 모으지 않는다. 연료는 목재를 써서 만드니 더 적게.
+const STOCK_DAYS := 3.0
+const STOCK_DAYS_MADE := 1.5
 ## 나무꾼은 목재가 이만큼은 쌓여 있어야 다른 일을 도우러 간다
 const HELP_WOOD_STOCK := 40.0
 
@@ -359,6 +362,8 @@ func activity_of(s: Dictionary) -> String:
 		if type == "woodpile" and float(res.get("wood", 0.0)) <= 0.0:
 			return "장작 패는 곳 (목재가 없어 쉬는 중)"
 		return Defs.building_name(type)
+	if stock_days("water") >= STOCK_DAYS:
+		return "물자 나르기 (물은 넉넉함)"
 	return "연못에서 물 긷기, 물자 나르기" if _land_has_pond() else "숲 속 연못에서 물 긷기 (멀어서 느림), 물자 나르기"
 
 
@@ -743,8 +748,9 @@ func assign_jobs() -> void:
 				if free[i] <= 0 or _stocked(i):
 					continue
 				# 만드는 것이 가장 적게(며칠치인지로 따져서) 쌓인 건물부터. 이미 사람이 있으면 조금 뒤로 미룬다.
+				# 먹고 마시고 때는 것이 모두 넉넉하면, 쌓아 둘수록 좋은 것(고철)을 만드는 건물로 간다.
 				var days: float = _stock_days(i) + 0.25 * int(assigned.get(i, 0))
-				if days < least:
+				if target < 0 or days < least:
 					least = days
 					target = i
 		if target < 0:
@@ -763,21 +769,26 @@ func assign_jobs() -> void:
 				net[k] -= float(consume[k])
 
 
-## 다른 자원을 써서 만드는 건물(장작 패는 곳)인데 만드는 것이 이미 하루 반치 넘게 쌓여 있는지.
-## 그렇다면 급하지 않을 때는 사람을 두지 않는다 (목재를 연료로 다 바꿔 버리지 않게).
+## 그 건물이 만드는 것이 이미 넉넉히 쌓여 있는지. 넉넉하면 급하지 않을 때는 사람을 두지 않는다.
+## 먹고 마시는 것은 사흘치, 다른 자원을 써서 만드는 것(장작 패는 곳의 연료)은 하루 반치까지만 쌓는다
+## (목재를 연료로 다 바꿔 버리지 않게). 고철처럼 줄지 않는 것은 얼마든지 쌓는다.
 func _stocked(id: int) -> bool:
 	var def: Dictionary = Defs.BUILDINGS[buildings[id]["type"]]
-	return not def.get("consume", {}).is_empty() and _stock_days(id) >= 1.5
+	var days := _stock_days(id)
+	return days < INF and days >= (STOCK_DAYS_MADE if not def.get("consume", {}).is_empty() and def["produce"].has("fuel") else STOCK_DAYS)
+
+
+## 자원 하나가 지금 며칠치 쌓여 있는지. 줄지 않는 자원이면 아주 큰 값.
+func stock_days(k: String) -> float:
+	var drain := fire_fuel() if k == "fuel" else float(Defs.SURVIVOR_UPKEEP.get(k, 0.0)) * present_count()
+	return float(res.get(k, 0.0)) / (drain * SECONDS_PER_DAY) if drain > 0.0 else INF
 
 
 ## 그 건물이 만드는 것이 지금 며칠치 쌓여 있는지 (여러 가지를 만들면 가장 적은 것). 쓰이지 않는 것만 만들면 아주 큰 값.
 func _stock_days(id: int) -> float:
-	var def: Dictionary = Defs.BUILDINGS[buildings[id]["type"]]
 	var days := INF
-	for k: String in def.get("produce", {}):
-		var drain := fire_fuel() if k == "fuel" else float(Defs.SURVIVOR_UPKEEP.get(k, 0.0)) * present_count()
-		if drain > 0.0:
-			days = minf(days, float(res.get(k, 0.0)) / (drain * SECONDS_PER_DAY))
+	for k: String in Defs.BUILDINGS[buildings[id]["type"]].get("produce", {}):
+		days = minf(days, stock_days(k))
 	return days
 
 
@@ -904,7 +915,7 @@ func _update_rates() -> void:
 
 	# 일자리가 없는 일꾼: 물자를 나르고, 땅에 연못이 있으면 물을 긷는다
 	_haul = 1.0 + Defs.HAUL_BONUS * mini(idle, Defs.HAUL_MAX)
-	if true:
+	if stock_days("water") < STOCK_DAYS:   # 물이 넉넉하면 긷지 않고 짐만 나른다
 		r["water"] += _fetch_rate() * idle_power * efficiency * (1.0 + upgrade_bonus("pipes"))
 
 	# 나무꾼과 광부
