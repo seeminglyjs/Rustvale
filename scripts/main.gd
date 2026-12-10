@@ -786,6 +786,14 @@ func _refresh_building_panel() -> void:
 		var up: Button = _panel_refs["upgrade"]
 		up.text = "Lv.%d로 올리기  —  %s" % [level + 1, Defs.format_cost(cost)]
 		up.disabled = not gs.can_afford(cost)
+		var short: Array[String] = gs.over_storage(cost)
+		if not short.is_empty():
+			# 한도보다 비싸다: 기다려도 모이지 않으니 무엇을 지어야 하는지 알려 준다
+			var names: PackedStringArray = []
+			for k in short:
+				names.append("%s %s" % [Defs.RESOURCE_NAMES[k], Defs.format_amount(gs.storage_cap(k))])
+			up.text += "
+저장 한도가 모자랍니다 (%s). %s" % [", ".join(names), Defs.STORAGE_HINT]
 		if type == "bridge":
 			up.text = "다리 고치기  —  %s" % Defs.format_cost(cost)
 			up.disabled = up.disabled or gs.campfire_level() < Defs.BRIDGE_LEVEL
