@@ -91,6 +91,7 @@ var _back: Node2D
 ## 따로 둔 그림판(_back_port)에 한 번만 그려 두고, 화면에는 그 한 장(_back_view)만 보여 준다.
 var _back_port: SubViewport
 var _back_view: Sprite2D
+var _calm_ticks := 0
 var _back_key := -1   # 그려 둔 땅이 어떤 상태의 것인지 (달라지면 다시 그린다)
 var _main: Node2D
 var _front: Node2D
@@ -173,10 +174,13 @@ func _process(delta: float) -> void:
 
 
 func _on_state_changed() -> void:
-	_sorted_stale = true
-	_rects_stale = true
 	var grew := GameState.campfire_level() != _wild_level   # 땅을 다시 그리면 _wild_level 이 맞춰지므로 먼저 본다
-	_bake_back()  # 길을 깔거나 땅이 넓어졌을 수 있다
+	_calm_ticks += 1
+	if _bake_back() or _calm_ticks >= 10:  # 길을 깔거나 땅이 넓어졌을 수 있다. 건물이 그대로면 정렬과 영역도 그대로 둔다
+		# 그림만 바뀌는 일(폐건물을 치우는 단계 등)도 있으니 열 번에 한 번은 그냥 다시 잰다
+		_calm_ticks = 0
+		_sorted_stale = true
+		_rects_stale = true
 	if grew:
 		_front.queue_redraw()
 		view_changed.emit()
@@ -574,15 +578,15 @@ func _wild_color(d: float) -> Color:
 # --- 그리기 ----------------------------------------------------------------
 
 ## 땅을 그림판에 다시 그려 둔다. 땅에 영향을 주는 것(마을 등급, 건물의 종류와 자리)이 그대로면 아무것도 하지 않는다.
-func _bake_back() -> void:
+func _bake_back() -> bool:
 	var state: Array[int] = [GameState.campfire_level()]
 	for id: int in GameState.buildings:
 		var b: Dictionary = GameState.buildings[id]
 		state.append(hash(b["type"]))
-		state.append(int(b["x"]) * 4096 + int(b["y"]))
+		state.append((int(b["x"]) * 4096 + int(b["y"])) * 16 + int(b.get("level", 1)))   # 단계가 오르면 그림 크기가 달라진다
 	var key := hash(state)
 	if key == _back_key:
-		return
+		return false
 	_back_key = key
 	if GameState.campfire_level() != _wild_level:
 		_rebuild_wild()
@@ -597,6 +601,7 @@ func _bake_back() -> void:
 	_back_view.offset = area.position
 	_back.queue_redraw()
 	_back_port.render_target_update_mode = SubViewport.UPDATE_ONCE
+	return true
 
 
 func _draw_back() -> void:
