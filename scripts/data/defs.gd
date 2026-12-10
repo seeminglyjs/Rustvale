@@ -3,13 +3,14 @@ extends RefCounted
 ## 게임 데이터 정의: 자원, 건물, 생존자 이름. 밸런스 수치는 모두 여기서 조정한다.
 ## 수치 단위는 "초당"이다 (게임 속 하루 = GameState.SECONDS_PER_DAY 초).
 
-const RESOURCES: Array[String] = ["food", "water", "scrap", "fuel"]
+const RESOURCES: Array[String] = ["food", "water", "scrap", "fuel", "wood"]
 
 const RESOURCE_NAMES := {
 	"food": "식량",
 	"water": "물",
 	"scrap": "고철",
 	"fuel": "연료",
+	"wood": "목재",
 }
 
 const RESOURCE_COLORS := {
@@ -17,7 +18,99 @@ const RESOURCE_COLORS := {
 	"water": Color(0.42, 0.68, 0.92),
 	"scrap": Color(0.74, 0.7, 0.66),
 	"fuel": Color(0.93, 0.55, 0.25),
+	"wood": Color(0.78, 0.6, 0.4),
 }
+
+# --- 희귀 광물 -----------------------------------------------------------------
+
+## 광부가 잔해를 깨다가, 원정대가 원정에서 가끔 찾는다. weight 가 클수록 흔하다.
+const MINERALS := {
+	"copper": {"name": "구리(동)", "weight": 45, "color": Color(0.85, 0.5, 0.3)},
+	"silver": {"name": "은", "weight": 25, "color": Color(0.82, 0.84, 0.88)},
+	"gold": {"name": "금", "weight": 15, "color": Color(0.95, 0.8, 0.3)},
+	"rare_earth": {"name": "희토류", "weight": 10, "color": Color(0.6, 0.85, 0.7)},
+	"diamond": {"name": "금강석", "weight": 5, "color": Color(0.7, 0.9, 1.0)},
+}
+const MINERAL_ORDER: Array[String] = ["copper", "silver", "gold", "rare_earth", "diamond"]
+
+
+## 흔한 정도에 따라 광물 하나를 뽑는다
+static func roll_mineral() -> String:
+	var total := 0
+	for id: String in MINERAL_ORDER:
+		total += int(MINERALS[id]["weight"])
+	var pick := randi() % total
+	for id: String in MINERAL_ORDER:
+		pick -= int(MINERALS[id]["weight"])
+		if pick < 0:
+			return id
+	return MINERAL_ORDER[0]
+
+
+## { 광물: 개수 } 또는 [광물, 광물 …] 을 "구리(동) 2, 은 1" 로
+static func format_minerals(m: Variant) -> String:
+	var counts := {}
+	if m is Array:
+		for id: String in m:
+			counts[id] = int(counts.get(id, 0)) + 1
+	else:
+		counts = m
+	var parts: PackedStringArray = []
+	for id: String in MINERAL_ORDER:
+		if int(counts.get(id, 0)) > 0:
+			parts.append("%s %d" % [MINERALS[id]["name"], counts[id]])
+	return ", ".join(parts)
+
+
+# --- 직업 ---------------------------------------------------------------------
+
+## 사람마다 직업이 하나 있다. 언제든 바꿀 수 있지만 경험치는 직업별로 따로 쌓인다
+## (다른 직업으로 갔다가 돌아오면 예전 경험치를 이어서 쓴다).
+const ROLES := {
+	"worker": {"name": "일꾼", "desc": "건물에서 일하고, 남는 손은 연못에서 물을 긷고 나무꾼·광부의 물자를 나른다.",
+		"perk": "숙련 단계마다 일 능률 +10%"},
+	"lumberjack": {"name": "나무꾼", "desc": "마을 땅의 나무를 베어 목재를 모은다. 나무가 사라진 자리는 빈 땅이 된다.",
+		"perk": "숙련 단계마다 나무 한 그루에서 목재 +2"},
+	"miner": {"name": "광부", "desc": "잔해 더미를 깨서 고철을 모은다.",
+		"perk": "숙련 단계마다 희귀 광물을 얻을 확률 +10%"},
+	"scout": {"name": "원정대", "desc": "원정을 나간다. 원정대만 마을 밖으로 나갈 수 있다.",
+		"perk": "숙련 단계마다 원정에서 희귀 광물을 찾을 확률 +10%"},
+}
+const ROLE_ORDER: Array[String] = ["worker", "lumberjack", "miner", "scout"]
+## 숙련 단계별로 필요한 누적 경험치 (일한 시간, 초). 1단계부터 시작한다.
+const XP_LEVELS: Array[int] = [0, 300, 900, 2100, 4500]
+const WORKER_BONUS_PER_LEVEL := 0.1
+## 나무 한 그루를 베는 데 걸리는 시간(초)과 얻는 목재
+const CHOP_SECONDS := 45.0
+const WOOD_PER_TREE := 4
+const WOOD_PER_LEVEL := 2
+## 잔해 더미 하나를 깨는 데 걸리는 시간(초)과 얻는 고철
+const MINE_SECONDS := 60.0
+const SCRAP_PER_ROCK := 8
+const ORE_CHANCE_PER_LEVEL := 0.1
+## 마을 땅에 벨 나무나 깰 잔해가 없으면 숲 가장자리까지 나간다: 이만큼 느려지고, 땅은 비워지지 않는다.
+const EDGE_SPEED := 0.5
+## 건물 일자리가 없는 일꾼: 물자를 날라 나무꾼·광부의 속도를 올리고(1명당, 2명까지), 땅에 연못이 있으면 물을 긷는다(초당).
+const HAUL_BONUS := 0.25
+const HAUL_MAX := 2
+const FETCH_WATER := 0.08
+const SCOUT_RARE_PER_LEVEL := 0.1
+
+
+static func role_level(xp: float) -> int:
+	var level := 1
+	for i in XP_LEVELS.size():
+		if xp >= XP_LEVELS[i]:
+			level = i + 1
+	return level
+
+
+## 다음 단계까지 [지금 쌓은 양, 필요한 양]. 최고 단계면 [0, 0].
+static func role_progress(xp: float) -> Array:
+	var level := role_level(xp)
+	if level >= XP_LEVELS.size():
+		return [0, 0]
+	return [int(xp) - XP_LEVELS[level - 1], XP_LEVELS[level] - XP_LEVELS[level - 1]]
 
 ## 생존자 1명이 초당 소비하는 양
 const SURVIVOR_UPKEEP := {"food": 0.03, "water": 0.035}
@@ -35,83 +128,419 @@ const PENALTY_STARVING := 0.5
 ## 새 생존자가 찾아오는 간격(초). 쉼터에 자리가 있고 식량·물이 남아 있어야 한다.
 const ARRIVAL_SECONDS := 240.0
 
-## 모닥불 레벨에 따른 건설 칸 수 (모닥불 칸 제외)
-static func building_plots(campfire_level: int) -> int:
-	return 3 + campfire_level * 2
+## 땅 격자. 칸 (x, y) 는 화면에서 ((x - y) * TILE_W / 2, (x + y) * TILE_H / 2) 에 놓인다.
+## 띠가 가로로 길기 때문에 땅은 "|x - y| 가 land_half_width 이하, x + y 가 land_rows 범위 안"인 칸들이다.
+## 그 바깥은 아직 개척하지 않은 숲이고, 무엇이 서 있는지는 wild_object 가 칸마다 정해 둔다.
+const TILE_W := 32
+const TILE_H := 16
+## 땅의 세로 가운데 (x + y 값). 모닥불이 이 줄에 놓인다.
+const LAND_CENTER_V := 12
+## 땅 바깥으로 숲을 보여 주는 거리 (x - y 단위, 한 단위 = 16px). 멀수록 어두워지다가 사라진다.
+const WILD_RANGE := 14
+
+## 모닥불 레벨에 따른 땅의 반폭 (x - y 의 최댓값). 레벨이 오르면 마을이 좌우로 넓어진다.
+static func land_half_width(campfire_level: int) -> int:
+	return 12 + campfire_level * 4
 
 
-## type: 내부 이름. name: 화면 이름. cost: 1레벨 건설 비용. growth: 업그레이드 비용 배율.
-## slots: 1레벨 일자리 수(레벨마다 +1). produce/consume: 일꾼 1명당 초당 양.
-## capacity: 1레벨 수용 인원(레벨마다 +capacity_per_level).
+## 모닥불 레벨에 따른 땅의 세로 범위: x + y 가 [x, y) 안. 레벨이 오르면 위아래로도 조금씩 넓어진다.
+static func land_rows(campfire_level: int) -> Vector2i:
+	var half := 12 + (campfire_level - 1) * 2
+	return Vector2i(LAND_CENTER_V - half, LAND_CENTER_V + half)
+
+
+static func is_land_at(cell: Vector2i, campfire_level: int) -> bool:
+	var rows := land_rows(campfire_level)
+	var v := cell.x + cell.y
+	return v >= rows.x and v < rows.y and absi(cell.x - cell.y) <= land_half_width(campfire_level)
+
+
+## 땅 가장자리에서 얼마나 떨어졌는가 (x - y 단위, 땅 안이면 0)
+static func wild_distance(cell: Vector2i, campfire_level: int) -> float:
+	var rows := land_rows(campfire_level)
+	var v := cell.x + cell.y
+	var du := maxf(absi(cell.x - cell.y) - land_half_width(campfire_level), 0.0)
+	var dv := maxf(maxf(rows.x - v, v - rows.y + 1), 0.0)
+	return Vector2(du, dv * 0.5).length()  # 세로 한 칸은 가로의 절반 거리
+
+
+static func cell_hash(cell: Vector2i) -> int:
+	var h := (cell.x * 73856093) ^ (cell.y * 19349663) ^ 0x5bd1e995
+	h = (h ^ (h >> 13)) * 1274126177
+	return absi(h ^ (h >> 16))
+
+
+## 연못은 POND_GRID 칸짜리 구역마다 하나 있을 수도 없을 수도 있다. 물가는 둥글게 굽이치는 곡선이다.
+const POND_GRID := 10
+static var _water_cache := {}
+static var _pond_cache := {}
+
+
+## 구역 grid 의 연못. 없으면 빈 Dictionary. 좌표 단위는 칸(칸 (x, y)의 가운데가 (x + 0.5, y + 0.5)).
+## { center: Vector2, radius: float, phase: Vector2 }
+static func pond_at(grid: Vector2i) -> Dictionary:
+	if _pond_cache.has(grid):
+		return _pond_cache[grid]
+	var pond := {}
+	if cell_hash(grid + Vector2i(1009, 31)) % 5 < 2:
+		var center := Vector2(grid.x * POND_GRID + 2.5 + cell_hash(grid + Vector2i(53, 7)) % 6,
+				grid.y * POND_GRID + 2.5 + cell_hash(grid + Vector2i(7, 271)) % 6)
+		var home := LAND_CENTER_V / 2.0
+		var radius := 2.2 + float(cell_hash(grid + Vector2i(89, 613)) % 18) / 10.0
+		if center.distance_to(Vector2(home, home)) >= radius + 5.5:  # 처음 마을 자리는 비운다
+			pond = {"center": center, "radius": radius, "phase": Vector2(cell_hash(grid + Vector2i(3, 3)) % 628,
+					cell_hash(grid + Vector2i(17, 5)) % 628) / 100.0}
+	_pond_cache[grid] = pond
+	return pond
+
+
+## 연못 안쪽으로 얼마나 들어왔는지(칸 단위). 0보다 크면 물, 0이 물가.
+static func pond_depth(pond: Dictionary, p: Vector2) -> float:
+	var d: Vector2 = p - pond["center"]
+	var angle := d.angle()
+	var phase: Vector2 = pond["phase"]
+	var r: float = pond["radius"]
+	var edge := r * (1.0 + 0.16 * sin(angle * 2.0 + phase.x) + 0.1 * sin(angle * 3.0 + phase.y)
+			+ 0.05 * sin(angle * 7.0 + phase.x * 2.0))
+	return edge - d.length()
+
+
+## 칸 좌표 p 에서 가장 깊은 연못 깊이 (물이 아니면 음수)
+static func water_depth(p: Vector2) -> float:
+	var gx := floori(p.x / POND_GRID)
+	var gy := floori(p.y / POND_GRID)
+	var best := -99.0
+	for ax in range(gx - 1, gx + 2):
+		for ay in range(gy - 1, gy + 2):
+			var pond := pond_at(Vector2i(ax, ay))
+			if not pond.is_empty():
+				best = maxf(best, pond_depth(pond, p))
+	return best
+
+
+## 그 칸이 물(연못)인지: 칸 가운데가 물에 잠겼는지로 정한다. 물 위에는 아무것도 지을 수 없다.
+static func is_water(cell: Vector2i) -> bool:
+	if not _water_cache.has(cell):
+		_water_cache[cell] = water_depth(Vector2(cell) + Vector2(0.5, 0.5)) > 0.15
+	return _water_cache[cell]
+
+
+static func _is_ruin_anchor(cell: Vector2i) -> bool:
+	if posmod(cell.x, 4) != 0 or posmod(cell.y, 4) != 0 or cell_hash(cell) % 6 != 0:
+		return false
+	for dx in 3:
+		for dy in 3:
+			if is_water(cell + Vector2i(dx, dy)):
+				return false  # 물에 걸친 폐건물은 없다
+	return true
+
+
+## 개척하기 전 그 칸에 서 있는 것: "", "tree", "rock", "ruin"(그 칸이 3x3 폐건물의 맨 위 칸).
+## 땅이 넓어지면 여기 정해진 대로 실제 나무·잔해·폐건물이 된다.
+static func wild_object(cell: Vector2i) -> String:
+	if is_water(cell):
+		return ""
+	if _is_ruin_anchor(cell):
+		return "ruin"
+	# 폐건물이 차지하는 칸과 그 둘레 한 칸은 비운다
+	var ax := floori(cell.x / 4.0) * 4
+	var ay := floori(cell.y / 4.0) * 4
+	if _is_ruin_anchor(Vector2i(ax, ay)) and cell.x - ax < 3 and cell.y - ay < 3:
+		return ""
+	var r := cell_hash(cell) % 100
+	if r < 34:
+		return "tree"
+	if r < 39:
+		return "rock"
+	return ""
+
+
+## type: 내부 이름. name: 화면 이름. size: 차지하는 칸(한 변). cost: 1레벨 건설 비용.
+## growth: 업그레이드 비용 배율. max_level: 있으면 그 레벨까지만. slots: 1레벨 일자리 수(레벨마다 +1).
+## produce/consume: 일꾼 1명당 초당 양. capacity: 1레벨 수용 인원(레벨마다 +capacity_per_level).
+## flat: 땅에 깔리는 것(길). repeat: 놓은 뒤에도 계속 이어서 놓는다.
+## salvage: 치울 때 얻는 자원(없으면 건설 비용의 절반을 돌려받는다).
+## repair: 폐건물을 고쳐서 바꿀 수 있는 건물과 비용 [{ into, cost }].
+## clearable: 그 위에 건물을 놓으면 저절로 치워진다 (나무, 잔해 더미).
 const BUILDINGS := {
 	"campfire": {
 		"name": "모닥불",
-		"desc": "마을의 중심. 레벨이 곧 마을 등급이고, 올리면 건설 칸이 늘어난다.",
+		"desc": "마을의 중심. 레벨이 곧 마을 등급이고, 올리면 땅이 넓어진다.",
 		"buildable": false,
+		"size": 2,
 		"cost": {"scrap": 60, "fuel": 20},
 		"growth": 1.8,
 		"slots": 0,
-		"height": 30,
 	},
 	"shelter": {
 		"name": "쉼터",
 		"desc": "생존자가 머무는 곳. 수용 인원만큼 사람이 찾아온다.",
 		"buildable": true,
+		"size": 3,
 		"cost": {"scrap": 40},
 		"growth": 1.6,
 		"slots": 0,
 		"capacity": 4,
 		"capacity_per_level": 2,
-		"height": 40,
 	},
 	"garden": {
 		"name": "텃밭",
 		"desc": "식량을 기른다. 물을 조금 쓴다.",
 		"buildable": true,
+		"size": 2,
 		"cost": {"scrap": 30},
 		"growth": 1.6,
 		"slots": 2,
 		"produce": {"food": 0.14},
 		"consume": {"water": 0.02},
-		"height": 20,
 	},
 	"water_collector": {
 		"name": "빗물 수집기",
-		"desc": "빗물을 모아 거른다.",
+		"desc": "비가 올 때만 빗물을 모은다. 비가 그치면 일꾼은 다른 일을 한다.",
+		"needs_rain": true,
 		"buildable": true,
+		"size": 2,
 		"cost": {"scrap": 30},
 		"growth": 1.6,
 		"slots": 2,
 		"produce": {"water": 0.17},
-		"height": 46,
 	},
 	"scrapyard": {
 		"name": "고철 작업장",
 		"desc": "폐허에서 쓸 만한 고철을 골라낸다.",
 		"buildable": true,
+		"size": 3,
 		"cost": {"scrap": 25},
 		"growth": 1.6,
 		"slots": 2,
 		"produce": {"scrap": 0.2},
-		"height": 36,
 	},
 	"woodpile": {
 		"name": "장작 패는 곳",
-		"desc": "모닥불에 넣을 연료를 마련한다.",
+		"desc": "나무꾼이 가져온 목재를 패서 난로에 넣을 연료로 만든다. 목재가 없으면 쉰다.",
 		"buildable": true,
+		"size": 2,
 		"cost": {"scrap": 25},
 		"growth": 1.6,
 		"slots": 2,
 		"produce": {"fuel": 0.12},
-		"height": 26,
+		"consume": {"wood": 0.06},
+	},
+	"path": {
+		"name": "돌길",
+		"desc": "마을에 길을 낸다. 놓은 뒤에도 계속 이어서 깔 수 있다.",
+		"buildable": true,
+		"size": 1,
+		"cost": {"scrap": 2},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 0,
+		"flat": true,
+		"repeat": true,
+	},
+	"lamp": {
+		"name": "가로등",
+		"desc": "밤길을 밝힌다. 아직은 장식이다.",
+		"buildable": true,
+		"size": 1,
+		"cost": {"scrap": 8},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 0,
+	},
+	"crate": {
+		"name": "나무 상자",
+		"desc": "쌓아 두면 마을이 그럴듯해 보인다.",
+		"buildable": true,
+		"size": 1,
+		"cost": {"scrap": 4},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 0,
+	},
+	"tree": {
+		"name": "나무",
+		"desc": "나무꾼이 베면 목재가 된다. 직접 베거나 건물을 위에 놓아도 치워지지만 목재는 덜 나온다.",
+		"buildable": false,
+		"size": 1,
+		"cost": {},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 0,
+		"salvage": {"wood": 2},
+		"clearable": true,
+		"remove_label": "베어 내기",
+	},
+	"ruin": {
+		"name": "폐건물",
+		"desc": "오래전에 버려진 집. 고쳐서 쓰거나, 뒤져서 헐면 쓸 만한 것이 나온다.",
+		"buildable": false,
+		"size": 3,
+		"cost": {},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 0,
+		"salvage": {"scrap": 30, "fuel": 10},
+		"remove_label": "뒤져서 헐기",
+		# 헐지 않고 고쳐서 쓸 수도 있다. 새로 짓는 것보다 싸다.
+		"repair": [
+			{"into": "shelter", "cost": {"scrap": 20}},
+			{"into": "scrapyard", "cost": {"scrap": 12}},
+		],
+	},
+	"rock": {
+		"name": "잔해 더미",
+		"desc": "광부가 깨면 고철이 나온다. 직접 치워도 되지만 덜 나온다.",
+		"buildable": false,
+		"size": 1,
+		"cost": {},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 0,
+		"salvage": {"scrap": 4},
+		"clearable": true,
+		"remove_label": "치우기",
 	},
 }
 
-## 빈 칸에 지을 수 있는 건물 순서 (건설 메뉴 표시 순서)
-const BUILD_MENU: Array[String] = ["shelter", "garden", "water_collector", "scrapyard", "woodpile"]
+## 건축 메뉴의 종류별 탭과 그 안의 건물 순서
+const BUILD_CATEGORIES: Array[Dictionary] = [
+	{"id": "living", "name": "주거", "types": ["shelter"]},
+	{"id": "production", "name": "생산", "types": ["garden", "water_collector", "scrapyard", "woodpile"]},
+	{"id": "decor", "name": "꾸미기", "types": ["path", "lamp", "crate"]},
+]
 
 ## 자동 배치 순서. 한 바퀴에 한 명씩 돌아가며 채운다.
 const JOB_PRIORITY: Array[String] = ["water_collector", "garden", "woodpile", "scrapyard"]
+
+# --- 원정 ---------------------------------------------------------------------
+
+const EXPEDITION_KINDS := {"materials": "건축 자재", "supplies": "생존 물품", "gear": "생존자 장비"}
+const RISK_NAMES: Array[String] = ["", "낮음", "보통", "높음"]
+## 위험도별로 "험한 꼴을 당해 대부분 두고 돌아올" 확률과 그때 가져오는 비율
+const RISK_POOR_CHANCE: Array[float] = [0.0, 0.08, 0.18, 0.3]
+const POOR_LOOT_RATIO := 0.4
+const EXPEDITION_MAX_PARTY := 3
+
+## minutes: 걸리는 시간(실제 분). level: 필요한 마을 등급. supplies: 1명이 들고 나가는 물자.
+## loot: 1명이 가져오는 자원 [최소, 최대]. gear: 장비별로 원정 한 번에 하나 얻을 확률.
+const EXPEDITIONS := {
+	"junkyard": {
+		"name": "폐차장", "kind": "materials", "minutes": 15, "risk": 1, "level": 1,
+		"desc": "녹슨 차들이 쌓인 곳. 고철을 넉넉히 뜯어 올 수 있다.",
+		"supplies": {"food": 4, "water": 4},
+		"loot": {"scrap": [25, 45], "fuel": [3, 9]},
+		"gear": {"tools": 0.15},
+	},
+	"mart": {
+		"name": "버려진 마트", "kind": "supplies", "minutes": 20, "risk": 1, "level": 1,
+		"desc": "선반 깊숙이 통조림과 생수가 남아 있다.",
+		"supplies": {"food": 3, "water": 4},
+		"loot": {"food": [18, 32], "water": [14, 26]},
+		"gear": {"backpack": 0.2},
+	},
+	"site": {
+		"name": "무너진 공사장", "kind": "materials", "minutes": 45, "risk": 2, "level": 2,
+		"desc": "철근과 자재가 그대로 남은 공사 현장. 발밑을 조심해야 한다.",
+		"supplies": {"food": 8, "water": 9},
+		"loot": {"scrap": [70, 110], "fuel": [8, 16]},
+		"gear": {"tools": 0.3},
+	},
+	"outdoor": {
+		"name": "등산용품점", "kind": "gear", "minutes": 60, "risk": 2, "level": 2,
+		"desc": "배낭과 신발, 쓸 만한 장비를 찾을 수 있다.",
+		"supplies": {"food": 10, "water": 12},
+		"loot": {"food": [4, 10]},
+		"gear": {"backpack": 0.7, "boots": 0.6},
+	},
+	"police": {
+		"name": "경찰서", "kind": "gear", "minutes": 120, "risk": 3, "level": 3,
+		"desc": "누군가 이미 다녀갔을지도 모른다. 남아 있다면 좋은 장비가 있다.",
+		"supplies": {"food": 18, "water": 20},
+		"loot": {"scrap": [30, 60], "fuel": [15, 30]},
+		"gear": {"backpack": 0.5, "boots": 0.6, "tools": 0.6},
+	},
+}
+const EXPEDITION_ORDER: Array[String] = ["junkyard", "mart", "site", "outdoor", "police"]
+
+## 장비. 누구에게 줄지 고르지 않아도 가진 만큼 알아서 쓴다.
+const GEAR := {
+	"backpack": {"name": "배낭", "desc": "원정에 메고 가면 그 사람이 가져오는 양 +20%"},
+	"boots": {"name": "튼튼한 신발", "desc": "원정대 모두가 신으면 걸리는 시간 -20%"},
+	"tools": {"name": "연장 세트", "desc": "마을 생산 +5% (5개까지)"},
+}
+const GEAR_ORDER: Array[String] = ["backpack", "boots", "tools"]
+const BACKPACK_BONUS := 0.2
+const BOOTS_BONUS := 0.2
+const TOOLS_BONUS := 0.05
+const TOOLS_MAX := 5
+
+
+static func format_gear(g: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	for id: String in GEAR_ORDER:
+		if int(g.get(id, 0)) > 0:
+			parts.append("%s %d" % [GEAR[id]["name"], g[id]])
+	return ", ".join(parts)
+
+
+static func format_minutes(seconds: float) -> String:
+	var m := ceili(seconds / 60.0)
+	if m >= 60:
+		return "%d시간 %d분" % [m / 60, m % 60] if m % 60 > 0 else "%d시간" % (m / 60)
+	return "%d분" % m
+
+
+# --- 날씨 ---------------------------------------------------------------------
+
+## 날씨는 이 길이(초)의 구간마다 정해진다. 하루(300초)의 절반.
+const RAIN_SLOT := 150.0
+## 구간마다 비가 올 확률(%). 맑은 구간이 RAIN_MAX_DRY 번 이어지면 다음은 반드시 비가 온다.
+const RAIN_CHANCE := 40
+const RAIN_MAX_DRY := 3
+## 비가 올 때 빗물 수집기 생산 배수 (비가 오는 시간이 절반쯤이라 평균은 예전과 비슷하다)
+const RAIN_BOOST := 2.0
+
+
+static func _slot_wet(slot: int) -> bool:
+	return slot <= 0 or cell_hash(Vector2i(slot, 7717)) % 100 < RAIN_CHANCE
+
+
+## 게임 시간 t(초)에 비가 오는지. 시간만으로 정해지므로 꺼져 있던 동안의 날씨도 똑같이 계산된다.
+static func is_raining_at(t: float) -> bool:
+	var slot := int(floor(t / RAIN_SLOT))
+	if _slot_wet(slot):
+		return true
+	for back in range(1, RAIN_MAX_DRY + 1):
+		if _slot_wet(slot - back):
+			return false
+	return true
+
+
+## [t, t + seconds] 가운데 비가 온 시간의 비율
+static func rain_share(t: float, seconds: float) -> float:
+	if seconds <= 0.0:
+		return 1.0 if is_raining_at(t) else 0.0
+	var wet := 0.0
+	var at := t
+	var end := t + seconds
+	while at < end:
+		var next := minf((floor(at / RAIN_SLOT) + 1.0) * RAIN_SLOT, end)
+		if is_raining_at(at):
+			wet += next - at
+		at = next
+	return wet / seconds
+
+
+const SURVIVOR_WOMEN: Array[String] = ["지아", "순자 할머니", "하린", "은비", "말순", "서연", "보람", "나래", "유나", "미진",
+	"초롱", "수아", "예린", "다온", "소율"]
+
+
+static func gender_of(survivor_name: String) -> String:
+	if SURVIVOR_NAMES.has(survivor_name):
+		return "여" if SURVIVOR_WOMEN.has(survivor_name) else "남"
+	return "여" if hash(survivor_name) % 2 == 0 else "남"
+
 
 const SURVIVOR_NAMES: Array[String] = [
 	"민수", "지아", "순자 할머니", "도윤", "하린", "재석", "은비", "태오", "말순", "현우",
@@ -122,6 +551,36 @@ const SURVIVOR_NAMES: Array[String] = [
 
 static func building_name(type: String) -> String:
 	return BUILDINGS[type]["name"]
+
+
+static func building_size(type: String) -> int:
+	return int(BUILDINGS[type]["size"])
+
+
+## 그림 파일 이름 (res://assets/sprites/<이름>.png). 쉼터는 레벨에 따라 모습이 바뀐다.
+static func sprite_name(type: String, level: int) -> String:
+	if type == "shelter":
+		return "shelter_1" if level <= 2 else ("shelter_2" if level <= 4 else "shelter_3")
+	if type == "campfire":
+		return "campfire_base"
+	if type == "ruin":
+		return "ruin_1"
+	return type
+
+
+static func max_level(type: String) -> int:
+	return int(BUILDINGS[type].get("max_level", 0))
+
+
+## 치울 때 얻는 자원
+static func salvage(type: String) -> Dictionary:
+	var def: Dictionary = BUILDINGS[type]
+	if def.has("salvage"):
+		return def["salvage"]
+	var out := {}
+	for res: String in def["cost"]:
+		out[res] = floori(float(def["cost"][res]) * 0.5)
+	return out
 
 
 static func slots(type: String, level: int) -> int:
