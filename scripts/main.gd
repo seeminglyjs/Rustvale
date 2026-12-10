@@ -849,7 +849,7 @@ func _open_survivors_panel() -> void:
 	for i in gs.survivors.size():
 		var s: Dictionary = gs.survivors[i]
 		var role := gs.role_of(s)
-		sig.append("%s:%s:%d:%s" % [s["name"], role, gs.role_level(s), s["away"]])
+		sig.append("%s:%s:%d:%s:%s" % [s["name"], role, gs.role_level(s), s["away"], gs.health_of(s)[0]])
 		var days := int((gs.elapsed - float(s["joined"])) / GameState.SECONDS_PER_DAY)
 		var health: Array = gs.health_of(s)
 		box.add_child(HSeparator.new())
@@ -881,7 +881,7 @@ func _refresh_survivors_panel() -> void:
 	var gs := GameState
 	var sig: PackedStringArray = []
 	for s in gs.survivors:
-		sig.append("%s:%s:%d:%s" % [s["name"], gs.role_of(s), gs.role_level(s), s["away"]])
+		sig.append("%s:%s:%d:%s:%s" % [s["name"], gs.role_of(s), gs.role_level(s), s["away"], gs.health_of(s)[0]])
 	if "|".join(sig) != _panel_refs.get("signature", ""):
 		_open_survivors_panel.call_deferred()
 

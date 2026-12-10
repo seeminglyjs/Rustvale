@@ -162,8 +162,26 @@ const CAMPFIRE_SCRAP_PER_LEVEL := 0.05
 const WOOD_BURN := 1.0
 ## 밤에는 난로가 연료를 이만큼 더 태운다
 const NIGHT_FUEL := 1.5
+## 사람별 건강(0~100). 초당 깎이는 양: 물이 없을 때, 식량이 없을 때, 불이 꺼졌을 때(밤에는 두 배).
+const HEALTH_THIRST := 0.05
+const HEALTH_HUNGER := 0.03
+const HEALTH_COLD := 0.012
+## 모자란 것이 없을 때 초당 회복량 (0에서 100까지 이틀 반쯤). 앓아누워 쉬면 두 배.
+const HEALTH_RECOVER := 0.028
+## 이 밑으로 떨어지면 지쳐서 일이 느려지고(TIRED), 더 떨어지면 아파서 더 느려지고(ILL), 앓아누워 일을 못 한다(SICK).
+## 앓아누운 사람은 HEALTH_BACK 까지 낫고서야 다시 일한다.
+const HEALTH_TIRED := 70.0
+const HEALTH_ILL := 40.0
+const HEALTH_SICK := 20.0
+const HEALTH_BACK := 40.0
+const HEALTH_TIRED_WORK := 0.9
+const HEALTH_ILL_WORK := 0.7
+## 나무를 베거나 캐다가 다칠 확률(한 번 끝낼 때마다)과 다쳤을 때 깎이는 건강. 원정에서 돌아오면 깎이는 건강.
+const INJURY_CHANCE := 0.012
+const INJURY_HEALTH := 12.0
+const EXPEDITION_WEAR := 8.0
 const PENALTY_NO_FIRE := 0.5
-const PENALTY_STARVING := 0.5
+const PENALTY_STARVING := 0.6
 
 ## 새 생존자가 찾아오는 간격(초). 쉼터에 자리가 있고 식량·물이 남아 있어야 한다.
 const ARRIVAL_SECONDS := 1440.0  # 하루에 한 번
