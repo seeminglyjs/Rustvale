@@ -109,7 +109,7 @@ def M(name):
             "soil": lambda: material("soil", noisy((0.035, 0.022, 0.014), (0.10, 0.065, 0.04), 22.0)),
             "herb": lambda: material("herb", noisy((0.04, 0.16, 0.04), (0.20, 0.40, 0.09), 9.0)),
             "sage": lambda: material("sage", noisy((0.10, 0.20, 0.17), (0.26, 0.38, 0.32), 9.0)),          # 잿빛 도는 약초
-            "bloom": lambda: material("bloom", flat((0.30, 0.12, 0.55, 1))),                        # 연보라 꽃
+            "bloom": lambda: material("bloom", flat((0.42, 0.14, 0.80, 1))),                        # 연보라 꽃
             "dried": lambda: material("dried", noisy((0.16, 0.13, 0.05), (0.30, 0.26, 0.10), 12.0)),      # 말린 약초
             "bark": lambda: material("bark", noisy((0.06, 0.035, 0.02), (0.19, 0.11, 0.055), 14.0)),
             "cut": lambda: material("cut", flat((0.30, 0.19, 0.085, 1))),
@@ -444,8 +444,8 @@ def herb_garden():
                 rock((x + dx, y + dy, 0.22 + tall * size), (0.075 * size + 0.02, 0.075 * size + 0.02, tall * size),
                      row * 10 + col + k * 100, sub=2, rough=0.35, mat=kind)
             if kind == "sage":                                          # 연보라 꽃대
-                box((x, y, 0.22 + tall * 2 + 0.07), (0.05, 0.05, 0.10), "bloom")
-                box((x + 0.09, y - 0.05, 0.22 + tall * 2 + 0.01), (0.04, 0.04, 0.07), "bloom")
+                box((x, y, 0.22 + tall * 2 + 0.09), (0.09, 0.09, 0.14), "bloom")
+                box((x + 0.11, y - 0.07, 0.22 + tall * 2 + 0.03), (0.07, 0.07, 0.10), "bloom")
     for x in (-0.78, 0.78):                                             # 말림대 기둥
         box((x, 0.80, 0.47), (0.07, 0.07, 0.94), "bark")
     box((0, 0.80, 0.92), (1.70, 0.06, 0.06), "bark")                    # 가로대
