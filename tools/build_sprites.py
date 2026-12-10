@@ -356,8 +356,7 @@ def build_from_source():
     save(grounded(tone(tree, sat=0.85, val=0.66, dry=0.35)), "tree")
     save(grounded(tone(tree, sat=0.55, val=0.62, dry=0.9)), "tree_dry")
 
-    stones = load("stone/1.1.png")
-    save(tone(half(anchored(stones.crop((0, 0, 64, 32)), 32, 30)), sat=0.35, val=0.85), "rock")
+    save(prop_sprite("rubble", colors=10), "rock")   # 잔해 더미: 블렌더 렌더
     save(tone(half(anchored(load("exterior-props/StreetLamp2.png"), 20, 94)), sat=0.6), "lamp")
     save(tone(half(anchored(load("exterior-props/crate.png"), 24, 47)), sat=0.6), "crate")
 
@@ -482,54 +481,12 @@ def build_campfire():
     결과(records/fire/campfire/campfire.png, .json)를 assets/source/pixelfx 에 넣는다.
     """
     # 드럼통으로 만든 무쇠 난로: 다리 셋, 앞쪽 쇠살 문(불빛), 둥근 뚜껑, 뒤쪽 굴뚝. 2x2 칸의 가운데에 선다.
-    # campfire_base: 불 땔 때, campfire_off: 꺼졌을 때. 굴뚝 끝은 아래 꼭짓점에서 (+9, -58).
-    iron = [(30, 30, 34, 255), (52, 52, 58, 255), (76, 76, 84, 255), (112, 112, 120, 255)]
-    rust_c = (104, 62, 44, 255)
-    wood_a, wood_b, wood_end = (98, 62, 38, 255), (126, 82, 48, 255), (186, 150, 100, 255)
-    W, H = 64, 64
-    cx, top, bot, rx, ry = 32, 29, 46, 10, 4
-    rng = random.Random(5)
-    for name, lit in (("campfire_base", True), ("campfire_off", False)):
-        im, d = canvas(W, H)
-        d.ellipse((cx - 18, bot - 2, cx + 20, bot + 10), fill=(22, 22, 20, 110))  # 바닥 그림자
-        for i, (x, y) in enumerate(((cx + 15, bot + 8), (cx + 17, bot + 5), (cx + 16, bot + 2))):  # 옆에 쌓은 장작
-            c = wood_a if i % 2 else wood_b
-            d.line((x, y, x + 9, y - 4), fill=c, width=3)
-            d.ellipse((x - 2, y - 2, x + 1, y + 1), fill=wood_end, outline=wood_a)
-        # 굴뚝 (몸통 뒤)
-        px0 = cx + 7
-        d.rectangle((px0, 8, px0 + 3, top), fill=iron[1])
-        d.line((px0, 8, px0, top), fill=iron[2])
-        d.line((px0 + 3, 8, px0 + 3, top), fill=iron[0])
-        d.rectangle((px0 - 1, 6, px0 + 4, 8), fill=iron[2])
-        d.line((px0 - 1, 17, px0 + 4, 17), fill=iron[0])
-        # 다리
-        for lx, ly in ((cx - 8, bot + 6), (cx + 8, bot + 6), (cx, bot + 8)):
-            d.line((lx, bot, lx + (1 if lx > cx else -1 if lx < cx else 0), ly), fill=iron[0], width=2)
-        # 몸통
-        d.ellipse((cx - rx, bot - ry, cx + rx, bot + ry), fill=iron[0])
-        d.rectangle((cx - rx, top, cx + rx, bot), fill=iron[1])
-        d.rectangle((cx - rx, top, cx - rx + 2, bot), fill=iron[2])
-        d.line((cx - rx + 3, top + 2, cx - rx + 3, bot), fill=iron[3])
-        d.rectangle((cx + rx - 4, top, cx + rx, bot), fill=iron[0])
-        for z in (top + 4, bot - 3):  # 띠
-            d.arc((cx - rx, z - ry, cx + rx, z + ry), 0, 180, fill=iron[0])
-            d.arc((cx - rx, z - ry - 1, cx + rx, z + ry - 1), 20, 160, fill=iron[2])
-        for _ in range(7):
-            d.point((cx + rng.randint(-8, 8), rng.randint(top + 3, bot)), fill=rust_c)
-        # 뚜껑
-        d.ellipse((cx - rx, top - ry, cx + rx, top + ry), fill=iron[2], outline=iron[0])
-        d.ellipse((cx - rx + 3, top - ry + 1, cx + rx - 3, top + ry - 1), fill=iron[1], outline=iron[0])
-        d.arc((cx - rx + 3, top - ry + 1, cx + rx - 3, top + ry - 1), 180, 300, fill=iron[3])
-        # 쇠살 문
-        d.rectangle((cx - 5, top + 7, cx + 4, top + 14), fill=iron[0])
-        glow = (255, 150, 50, 255) if lit else (20, 18, 18, 255)
-        d.rectangle((cx - 4, top + 8, cx + 3, top + 13), fill=glow)
-        if lit:
-            d.rectangle((cx - 3, top + 10, cx + 2, top + 13), fill=(255, 214, 110, 255))
-        for x in range(cx - 4, cx + 4, 2):
-            d.line((x + 1, top + 8, x + 1, top + 13), fill=iron[0])
-        save(outline_alpha(im), name)
+    # campfire_base: 불 땔 때, campfire_off: 꺼졌을 때. 블렌더 렌더(stove_on / stove_off). 굴뚝 끝은 아래 꼭짓점에서 (+6, -59).
+    for name, src in (("campfire_base", "stove_on"), ("campfire_off", "stove_off")):
+        top = prop_sprite(src, colors=14, contrast=1.35)
+        im, _ = canvas(64, 64)
+        im.alpha_composite(top, (32 - top.width // 2, 64 - top.height))
+        save(im, name)
 
     # 불: 128x128, 30fps 90프레임 → 3프레임마다 하나씩 30장(10fps, 3초 반복)을 가로 한 줄로.
     # 원본 기준점(64, 112)이 불의 밑동이고, 여기서 16px 아래가 2x2 칸의 맨 아래 꼭짓점이다.
@@ -643,55 +600,51 @@ def outline_alpha(im, color=OUTLINE):
 
 
 def build_woodpile():
-    im, d = canvas(64, 56)
-    cx, top = 32, 24  # 2x2 칸 마름모의 위쪽 꼭짓점
-    bark, bark_d, ring, ring_d = (118, 78, 46, 255), (84, 54, 34, 255), (214, 174, 120, 255), (170, 128, 84, 255)
-    iso_diamond(d, cx, top + 16, 28, (98, 80, 58, 255))  # 다져진 바닥
-    for sx, sy in [(-14, 22), (9, 27), (-3, 29), (15, 19)]:  # 흩어진 나무 부스러기
-        d.point((cx + sx, top + sy), fill=ring_d)
+    """장작 패는 곳(2x2 칸): 블렌더 렌더 아래에 다져진 흙바닥을 깐다."""
+    top = prop_sprite("woodpile", colors=14)
+    im, d = canvas(max(64, top.width), top.height)
+    cx = im.width // 2
+    iso_diamond(d, cx, im.height - 17, 28, (98, 80, 58, 255))
+    im.alpha_composite(top, (cx - top.width // 2, 0))
+    save(im, "woodpile")
 
-    # 장작더미: 길이 방향이 x. 왼쪽 아래 면(y = W)에 통나무 옆면, 오른쪽 아래 면(x = L)에 자른 단면이 보인다.
-    ox, oy = cx - 4, top + 5
-    L, W, H = 20, 12, 15
-    def P(x, y, z):
-        return iso(ox, oy, x, y, z)
-    d.polygon([P(0, W, 0), P(L, W, 0), P(L, W, H), P(0, W, H)], fill=bark_d)  # 옆면
-    for k in range(5):
-        z = 1.5 + k * 3
-        d.line([P(0, W, z), P(L, W, z)], fill=bark, width=2)
-        d.line([P(0, W, z + 1.2), P(L, W, z + 1.2)], fill=shade(bark, 1.25))
-    d.polygon([P(L, 0, 0), P(L, W, 0), P(L, W, H), P(L, 0, H)], fill=shade(bark_d, 0.8))  # 단면 쪽
-    d.polygon([P(0, 0, H), P(L, 0, H), P(L, W, H), P(0, W, H)], fill=bark)  # 윗면
-    for k in range(4):
-        y = 1.5 + k * 3
-        d.line([P(0, y, H), P(L, y, H)], fill=shade(bark, 1.3))
-        d.line([P(0, y + 1.5, H), P(L, y + 1.5, H)], fill=bark_d)
-    for row in range(5):
-        for col in range(4):
-            x, y = P(L, 1.5 + col * 3, 1.5 + row * 3)
-            d.ellipse((x - 1.6, y - 1.6, x + 1.6, y + 1.6), fill=ring, outline=bark_d)
-            d.point((x, y), fill=ring_d)
-    # 받침 말뚝
-    for x in (1, L - 1):
-        d.line([P(x, W + 1, 0), P(x, W + 1, H + 3)], fill=(70, 48, 32, 255), width=2)
 
-    # 도끼 꽂힌 그루터기와 쪼갠 장작
-    bx, by = cx + 14, top + 20
-    d.ellipse((bx - 5, by - 2, bx + 5, by + 3), fill=bark_d)
-    d.rectangle((bx - 5, by - 6, bx + 5, by + 1), fill=bark)
-    d.line((bx - 5, by - 6, bx - 5, by + 1), fill=bark_d)
-    d.line((bx - 2, by - 5, bx - 2, by + 2), fill=bark_d)
-    d.line((bx + 2, by - 5, bx + 2, by + 2), fill=shade(bark, 1.2))
-    d.ellipse((bx - 5, by - 9, bx + 5, by - 3), fill=ring, outline=ring_d)
-    d.ellipse((bx - 2, by - 7, bx + 2, by - 5), outline=ring_d)
-    d.line((bx + 1, by - 7, bx + 8, by - 17), fill=(150, 108, 66, 255), width=2)  # 도끼 자루
-    d.polygon([(bx - 3, by - 10), (bx + 2, by - 9), (bx + 2, by - 5), (bx - 2, by - 5)], fill=(190, 196, 204, 255))
-    d.line((bx - 3, by - 10, bx - 2, by - 5), fill=(240, 244, 248, 255))
-    for sx, sy in [(-19, 18), (-13, 22)]:  # 쪼갠 장작 두어 개
-        x, y = cx + sx, top + sy
-        d.line((x, y, x + 7, y + 3), fill=ring, width=3)
-        d.line((x, y - 1, x + 7, y + 2), fill=bark, width=1)
-    save(outline_alpha(im), "woodpile")
+def from_render(name, colors=12, contrast=1.25, sharpen=140):
+    """블렌더 렌더(tools/blender_props.py → assets/source/own/<name>_render.png, 512px)를 8분의 1로 줄이고
+    색 수를 줄여 다른 그림과 같은 픽셀 그림으로 만든다. 64x64, 맨 아래 가운데가 바닥의 아래 꼭짓점."""
+    from PIL import ImageEnhance, ImageFilter
+    src = Image.open(os.path.join(ROOT, "assets", "source", "own", name + "_render.png")).convert("RGBA")
+    small = src.convert("RGBa").resize((src.width // 8, src.height // 8), Image.BOX).convert("RGBA")
+    alpha = small.getchannel("A").point(lambda a: 255 if a >= 120 else 0)
+    rgb = small.convert("RGB").filter(ImageFilter.UnsharpMask(radius=1, percent=sharpen, threshold=0))   # 줄이며 뭉개진 면의 경계를 살린다
+    rgb = ImageEnhance.Contrast(rgb).enhance(contrast)
+    rgb = rgb.quantize(colors, method=Image.MEDIANCUT, dither=Image.NONE).convert("RGB")
+    return Image.merge("RGBA", (*rgb.split(), alpha))
+
+
+def prop_sprite(name, colors=12, contrast=1.25, shadow=True):
+    """from_render 결과를 가운데와 바닥은 그대로 둔 채 잘라내고, 땅 그림자와 외곽선을 더한다."""
+    cut = from_render(name, colors, contrast, sharpen=80)
+    l, t, r, b = cut.getbbox()
+    half_w = max(32 - l, r - 32) + 2
+    top = max(0, t - 2)
+    im, d = canvas(half_w * 2, 64 - top)
+    if shadow:
+        d.ellipse((half_w - (32 - l) + 1, b - top - 7, half_w + (r - 32) + 3, min(63 - top, b - top + 2)), fill=(14, 18, 14, 115))
+    im.alpha_composite(cut.crop((32 - half_w, top, 32 + half_w, 64)))
+    return outline_alpha(im)
+
+
+def build_cave():
+    """동굴 입구(2x2 칸). 다른 소품보다 크게 찍은 렌더라서 테두리에 맞춰 잘라 바닥에 놓는다."""
+    cut = from_render("cave")
+    cut = cut.crop(cut.getbbox())
+    W, H = 64, cut.height + 6
+    im, d = canvas(W, H)
+    x0 = (W - cut.width) // 2
+    d.ellipse((x0 + 2, H - 15, x0 + cut.width + 5, H - 1), fill=(14, 18, 14, 120))   # 땅에 떨어진 그림자
+    im.alpha_composite(cut, (x0, H - cut.height - 3))
+    save(outline_alpha(im), "cave")
 
 
 # --- 현대식 건물 (아포칼립스 이전의 콘크리트 건물, 함석 판잣집) -----------------
@@ -1345,6 +1298,7 @@ def main():
     build_campfire()
     build_garden()
     build_woodpile()
+    build_cave()
     build_person()
     build_fx()
     build_modern()  # 원본 집으로 만든 쉼터·작업장·폐건물을 현대식 건물로 덮어쓴다

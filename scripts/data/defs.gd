@@ -62,16 +62,46 @@ static func format_minerals(m: Variant) -> String:
 	return ", ".join(parts)
 
 
+# --- 개량 ---------------------------------------------------------------------
+
+## 희귀 광물로 마을 연장과 시설을 고친다. 단계마다 효과가 쌓이고, 값은 (지금 단계 + 1)배로 오른다.
+## mineral/count: 드는 광물. cost: 함께 드는 자원. per_level: 단계마다 오르는 양. max: 최고 단계.
+const UPGRADES := {
+	"axe": {"name": "구리 날 도끼", "desc": "나무 베는 속도 +%d%%", "mineral": "copper", "count": 1,
+		"cost": {"scrap": 15, "wood": 10}, "per_level": 0.2, "max": 5},
+	"pipes": {"name": "구리 배관", "desc": "빗물 수집기와 물 긷기 +%d%%", "mineral": "copper", "count": 2,
+		"cost": {"scrap": 25, "wood": 10}, "per_level": 0.15, "max": 5},
+	"pick": {"name": "은 도금 곡괭이", "desc": "잔해 깨는 속도 +%d%%", "mineral": "silver", "count": 1,
+		"cost": {"scrap": 20, "wood": 15}, "per_level": 0.2, "max": 5},
+	"stove": {"name": "금박 단열 난로", "desc": "난로 연료 소모 -%d%%", "mineral": "gold", "count": 1,
+		"cost": {"scrap": 40, "wood": 20}, "per_level": 0.1, "max": 5},
+	"alloy": {"name": "희토류 합금 연장", "desc": "모든 일 능률 +%d%%", "mineral": "rare_earth", "count": 1,
+		"cost": {"scrap": 60, "wood": 30}, "per_level": 0.08, "max": 5},
+	"drill": {"name": "금강석 날", "desc": "광부가 희귀 광물을 찾을 확률 +%d%%p", "mineral": "diamond", "count": 1,
+		"cost": {"scrap": 80, "wood": 40}, "per_level": 0.1, "max": 3},
+}
+const UPGRADE_ORDER: Array[String] = ["axe", "pipes", "pick", "stove", "alloy", "drill"]
+
+
+## level 단계에서 한 단계 더 올리는 값: { "res": {자원: 양}, "mineral": 광물 id, "count": 개수 }
+static func upgrade_cost(id: String, level: int) -> Dictionary:
+	var def: Dictionary = UPGRADES[id]
+	var out := {}
+	for k: String in def["cost"]:
+		out[k] = int(def["cost"][k]) * (level + 1)
+	return {"res": out, "mineral": String(def["mineral"]), "count": int(def["count"]) * (level + 1)}
+
+
 # --- 직업 ---------------------------------------------------------------------
 
 ## 사람마다 직업이 하나 있다. 언제든 바꿀 수 있지만 경험치는 직업별로 따로 쌓인다
 ## (다른 직업으로 갔다가 돌아오면 예전 경험치를 이어서 쓴다).
 const ROLES := {
-	"worker": {"name": "일꾼", "desc": "건물에서 일하고, 남는 손은 연못에서 물을 긷고 나무꾼·광부의 물자를 나른다.",
+	"worker": {"name": "일꾼", "desc": "건물에서 일하고, 남는 손은 연못에서 물을 긷고 나무꾼·광부의 물자를 나른다. 물이 모자라는데 비가 안 오면 알아서 물을 길으러 간다.",
 		"perk": "숙련 단계마다 일 능률 +10%"},
 	"lumberjack": {"name": "나무꾼", "desc": "마을 땅의 나무를 베어 목재를 모은다. 나무가 사라진 자리는 빈 땅이 된다.",
 		"perk": "숙련 단계마다 나무 한 그루에서 목재 +2"},
-	"miner": {"name": "광부", "desc": "잔해 더미를 깨서 고철을 모은다.",
+	"miner": {"name": "광부", "desc": "마을 땅에 동굴이 있으면 동굴에서 희귀 광물을 캐고, 없으면 잔해 더미를 깨서 고철을 모은다.",
 		"perk": "숙련 단계마다 희귀 광물을 얻을 확률 +10%"},
 	"scout": {"name": "원정대", "desc": "원정을 나간다. 원정대만 마을 밖으로 나갈 수 있다.",
 		"perk": "숙련 단계마다 원정에서 희귀 광물을 찾을 확률 +10%"},
@@ -88,11 +118,16 @@ const WOOD_PER_LEVEL := 2
 const MINE_SECONDS := 60.0
 const SCRAP_PER_ROCK := 8
 const ORE_CHANCE_PER_LEVEL := 0.1
+## 동굴에서 한 번 캘 때(MINE_SECONDS) 나오는 고철과 희귀 광물을 찾을 기본 확률. 동굴은 캐도 없어지지 않는다.
+const SCRAP_PER_CAVE := 3
+const CAVE_ORE_CHANCE := 0.2
 ## 마을 땅에 벨 나무나 깰 잔해가 없으면 숲 가장자리까지 나간다: 이만큼 느려지고, 땅은 비워지지 않는다.
 const EDGE_SPEED := 0.5
 ## 건물 일자리가 없는 일꾼: 물자를 날라 나무꾼·광부의 속도를 올리고(1명당, 2명까지), 땅에 연못이 있으면 물을 긷는다(초당).
 const HAUL_BONUS := 0.25
 const HAUL_MAX := 2
+## 일손이 모자라 다른 직업이 일꾼 일을 도울 때의 능률 (일꾼 1단계 = 1.0)
+const HELP_SKILL := 0.8
 const FETCH_WATER := 0.08
 const SCOUT_RARE_PER_LEVEL := 0.1
 
@@ -122,11 +157,15 @@ const CAMPFIRE_FUEL_PER_LEVEL := 0.01
 const CAMPFIRE_SCRAP_PER_LEVEL := 0.05
 
 ## 불이 꺼졌을 때, 식량이나 물이 바닥났을 때 생산 효율 배율 (겹치면 곱한다)
+## 연료가 떨어지면 난로에 목재를 그대로 넣는다: 연료 1 대신 드는 목재 (장작으로 패면 0.5면 된다)
+const WOOD_BURN := 1.0
+## 밤에는 난로가 연료를 이만큼 더 태운다
+const NIGHT_FUEL := 1.5
 const PENALTY_NO_FIRE := 0.5
 const PENALTY_STARVING := 0.5
 
 ## 새 생존자가 찾아오는 간격(초). 쉼터에 자리가 있고 식량·물이 남아 있어야 한다.
-const ARRIVAL_SECONDS := 240.0
+const ARRIVAL_SECONDS := 1440.0  # 하루에 한 번
 
 ## 땅 격자. 칸 (x, y) 는 화면에서 ((x - y) * TILE_W / 2, (x + y) * TILE_H / 2) 에 놓인다.
 ## 띠가 가로로 길기 때문에 땅은 "|x - y| 가 land_half_width 이하, x + y 가 land_rows 범위 안"인 칸들이다.
@@ -225,6 +264,17 @@ static func is_water(cell: Vector2i) -> bool:
 	return _water_cache[cell]
 
 
+## 동굴 입구(2x2)가 놓이는 칸. 폐건물과 같은 4칸 간격 자리 가운데 다른 것들이다.
+static func _is_cave_anchor(cell: Vector2i) -> bool:
+	if posmod(cell.x, 4) != 0 or posmod(cell.y, 4) != 0 or cell_hash(cell) % 6 != 1:
+		return false
+	for dx in 3:
+		for dy in 3:
+			if is_water(cell + Vector2i(dx, dy)):
+				return false
+	return true
+
+
 static func _is_ruin_anchor(cell: Vector2i) -> bool:
 	if posmod(cell.x, 4) != 0 or posmod(cell.y, 4) != 0 or cell_hash(cell) % 6 != 0:
 		return false
@@ -242,10 +292,12 @@ static func wild_object(cell: Vector2i) -> String:
 		return ""
 	if _is_ruin_anchor(cell):
 		return "ruin"
+	if _is_cave_anchor(cell):
+		return "cave"
 	# 폐건물이 차지하는 칸과 그 둘레 한 칸은 비운다
 	var ax := floori(cell.x / 4.0) * 4
 	var ay := floori(cell.y / 4.0) * 4
-	if _is_ruin_anchor(Vector2i(ax, ay)) and cell.x - ax < 3 and cell.y - ay < 3:
+	if (_is_ruin_anchor(Vector2i(ax, ay)) or _is_cave_anchor(Vector2i(ax, ay))) and cell.x - ax < 3 and cell.y - ay < 3:
 		return ""
 	var r := cell_hash(cell) % 100
 	if r < 34:
@@ -268,7 +320,7 @@ const BUILDINGS := {
 		"desc": "마을의 중심. 레벨이 곧 마을 등급이고, 올리면 땅이 넓어진다.",
 		"buildable": false,
 		"size": 2,
-		"cost": {"scrap": 60, "fuel": 20},
+		"cost": {"scrap": 60, "fuel": 20, "wood": 30},
 		"growth": 1.8,
 		"slots": 0,
 	},
@@ -277,7 +329,7 @@ const BUILDINGS := {
 		"desc": "생존자가 머무는 곳. 수용 인원만큼 사람이 찾아온다.",
 		"buildable": true,
 		"size": 3,
-		"cost": {"scrap": 40},
+		"cost": {"scrap": 40, "wood": 20},
 		"growth": 1.6,
 		"slots": 0,
 		"capacity": 4,
@@ -288,7 +340,7 @@ const BUILDINGS := {
 		"desc": "식량을 기른다. 물을 조금 쓴다.",
 		"buildable": true,
 		"size": 2,
-		"cost": {"scrap": 30},
+		"cost": {"scrap": 20, "wood": 15},
 		"growth": 1.6,
 		"slots": 2,
 		"produce": {"food": 0.14},
@@ -310,7 +362,7 @@ const BUILDINGS := {
 		"desc": "폐허에서 쓸 만한 고철을 골라낸다.",
 		"buildable": true,
 		"size": 3,
-		"cost": {"scrap": 25},
+		"cost": {"scrap": 25, "wood": 10},
 		"growth": 1.6,
 		"slots": 2,
 		"produce": {"scrap": 0.2},
@@ -320,7 +372,7 @@ const BUILDINGS := {
 		"desc": "나무꾼이 가져온 목재를 패서 난로에 넣을 연료로 만든다. 목재가 없으면 쉰다.",
 		"buildable": true,
 		"size": 2,
-		"cost": {"scrap": 25},
+		"cost": {"scrap": 15, "wood": 15},
 		"growth": 1.6,
 		"slots": 2,
 		"produce": {"fuel": 0.12},
@@ -353,7 +405,7 @@ const BUILDINGS := {
 		"desc": "쌓아 두면 마을이 그럴듯해 보인다.",
 		"buildable": true,
 		"size": 1,
-		"cost": {"scrap": 4},
+		"cost": {"wood": 4},
 		"growth": 1.0,
 		"max_level": 1,
 		"slots": 0,
@@ -384,9 +436,20 @@ const BUILDINGS := {
 		"remove_label": "뒤져서 헐기",
 		# 헐지 않고 고쳐서 쓸 수도 있다. 새로 짓는 것보다 싸다.
 		"repair": [
-			{"into": "shelter", "cost": {"scrap": 20}},
-			{"into": "scrapyard", "cost": {"scrap": 12}},
+			{"into": "shelter", "cost": {"scrap": 20, "wood": 10}},
+			{"into": "scrapyard", "cost": {"scrap": 12, "wood": 5}},
 		],
+	},
+	"cave": {
+		"name": "동굴",
+		"desc": "광맥이 드러난 굴. 광부가 들어가 희귀 광물을 캔다. 캐도 없어지지 않고, 치울 수도 없다.",
+		"buildable": false,
+		"size": 2,
+		"cost": {},
+		"growth": 1.0,
+		"max_level": 1,
+		"slots": 0,
+		"permanent": true,
 	},
 	"rock": {
 		"name": "잔해 더미",
@@ -493,11 +556,11 @@ static func format_minutes(seconds: float) -> String:
 
 # --- 날씨 ---------------------------------------------------------------------
 
-## 날씨는 이 길이(초)의 구간마다 정해진다. 하루(300초)의 절반.
-const RAIN_SLOT := 150.0
+## 날씨는 이 길이(초)의 구간마다 정해진다. 하루(1440초 = 실제 24분)의 절반.
+const RAIN_SLOT := 720.0
 ## 구간마다 비가 올 확률(%). 맑은 구간이 RAIN_MAX_DRY 번 이어지면 다음은 반드시 비가 온다.
 const RAIN_CHANCE := 40
-const RAIN_MAX_DRY := 3
+const RAIN_MAX_DRY := 1
 ## 비가 올 때 빗물 수집기 생산 배수 (비가 오는 시간이 절반쯤이라 평균은 예전과 비슷하다)
 const RAIN_BOOST := 2.0
 

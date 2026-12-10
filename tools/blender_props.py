@@ -1,0 +1,343 @@
+"""소품을 블렌더로 모델링해 렌더한다. build_sprites.py 가 이 렌더를 픽셀 그림으로 줄여 쓴다.
+
+    blender --background --python tools/blender_props.py -- assets/source/own
+
+만드는 것: cave(동굴), rubble(잔해 더미), woodpile(장작 패는 곳), stove_on / stove_off(난로).
+카메라는 게임과 같은 2:1 등각(수평 45도, 위에서 30도 내려다봄), 직교 투영. 1 단위 = 타일 한 변.
+512px 로 렌더해서 8분의 1(64px)로 줄이면 1 단위가 22.6px(타일 마름모 32x16)이 된다.
+n x n 칸짜리는 가운데가 원점이고, 줄인 그림의 맨 아래 가운데가 바닥의 아래 꼭짓점이다.
+"""
+import math
+import os
+import sys
+
+import bpy
+from mathutils import Vector, noise
+
+OUT_DIR = sys.argv[sys.argv.index("--") + 1]
+MATS = {}
+
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    MATS.clear()
+
+
+# --- 재질 ---------------------------------------------------------------------
+
+def material(name, build):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    bsdf.inputs["Roughness"].default_value = 1.0
+    build(nt, bsdf)
+    return m
+
+
+def rock_nodes(nt, bsdf):
+    n, l = nt.nodes, nt.links
+    tex = n.new("ShaderNodeTexNoise")          # 바위마다 얼룩덜룩한 밝기
+    tex.inputs["Scale"].default_value = 7.0
+    tex.inputs["Detail"].default_value = 6.0
+    ramp = n.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.3
+    ramp.color_ramp.elements[0].color = (0.06, 0.054, 0.05, 1)
+    ramp.color_ramp.elements[1].position = 0.75
+    ramp.color_ramp.elements[1].color = (0.26, 0.235, 0.19, 1)
+    l.new(tex.outputs["Fac"], ramp.inputs["Fac"])
+    geo = n.new("ShaderNodeNewGeometry")       # 위를 보는 면에는 이끼
+    sep = n.new("ShaderNodeSeparateXYZ")
+    l.new(geo.outputs["Normal"], sep.inputs["Vector"])
+    up = n.new("ShaderNodeValToRGB")
+    up.color_ramp.elements[0].position = 0.45
+    up.color_ramp.elements[1].position = 0.65
+    l.new(sep.outputs["Z"], up.inputs["Fac"])
+    patch = n.new("ShaderNodeTexNoise")
+    patch.inputs["Scale"].default_value = 2.2
+    pr = n.new("ShaderNodeValToRGB")
+    pr.color_ramp.elements[0].position = 0.44
+    pr.color_ramp.elements[1].position = 0.54
+    l.new(patch.outputs["Fac"], pr.inputs["Fac"])
+    mul = n.new("ShaderNodeMath")
+    mul.operation = "MULTIPLY"
+    l.new(up.outputs["Color"], mul.inputs[0])
+    l.new(pr.outputs["Color"], mul.inputs[1])
+    mix = n.new("ShaderNodeMixRGB")
+    mix.inputs["Color2"].default_value = (0.10, 0.21, 0.04, 1)
+    l.new(mul.outputs["Value"], mix.inputs["Fac"])
+    l.new(ramp.outputs["Color"], mix.inputs["Color1"])
+    l.new(mix.outputs["Color"], bsdf.inputs["Base Color"])
+
+
+def flat(color, emit=0.0):
+    def build(nt, bsdf):
+        bsdf.inputs["Base Color"].default_value = color
+        bsdf.inputs["Specular IOR Level"].default_value = 0.0
+        if emit:
+            bsdf.inputs["Emission Color"].default_value = color
+            bsdf.inputs["Emission Strength"].default_value = emit
+    return build
+
+
+def noisy(dark, light, scale, spec=0.0, rough=1.0):
+    """두 색 사이를 얼룩덜룩하게 오가는 재질."""
+    def build(nt, bsdf):
+        tex = nt.nodes.new("ShaderNodeTexNoise")
+        tex.inputs["Scale"].default_value = scale
+        tex.inputs["Detail"].default_value = 5.0
+        ramp = nt.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].position = 0.32
+        ramp.color_ramp.elements[0].color = (*dark, 1)
+        ramp.color_ramp.elements[1].position = 0.72
+        ramp.color_ramp.elements[1].color = (*light, 1)
+        nt.links.new(tex.outputs["Fac"], ramp.inputs["Fac"])
+        nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["Specular IOR Level"].default_value = spec
+        bsdf.inputs["Roughness"].default_value = rough
+    return build
+
+
+def M(name):
+    """장면마다 새로 만드는 재질."""
+    if name not in MATS:
+        MATS[name] = {
+            "rock": lambda: material("rock", rock_nodes),
+            "concrete": lambda: material("concrete", noisy((0.07, 0.07, 0.065), (0.20, 0.195, 0.18), 9.0)),
+            "wood": lambda: material("wood", flat((0.20, 0.11, 0.05, 1))),
+            "bark": lambda: material("bark", noisy((0.06, 0.035, 0.02), (0.19, 0.11, 0.055), 14.0)),
+            "cut": lambda: material("cut", flat((0.30, 0.19, 0.085, 1))),
+            "dark": lambda: material("dark", flat((0.0, 0.0, 0.0, 1))),
+            "lamp": lambda: material("lamp", flat((1.0, 0.62, 0.2, 1), 4.0)),
+            "fire": lambda: material("fire", flat((1.0, 0.28, 0.03, 1), 1.5)),
+            "iron": lambda: material("iron", noisy((0.012, 0.012, 0.016), (0.05, 0.05, 0.06), 5.0, spec=0.5, rough=0.5)),
+            "rust": lambda: material("rust", noisy((0.10, 0.035, 0.015), (0.25, 0.10, 0.04), 12.0)),
+            "steel": lambda: material("steel", flat((0.45, 0.47, 0.5, 1))),
+        }[name]()
+    return MATS[name]
+
+
+# --- 모양 ---------------------------------------------------------------------
+
+def rock(loc, scale, seed, sub=2, rough=0.42, mat="rock"):
+    """울퉁불퉁하고 각진 바윗덩이."""
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=sub, radius=1.0, location=loc)
+    o = bpy.context.object
+    for v in o.data.vertices:
+        k = noise.noise(v.co * 2.1 + Vector((seed * 3.1, seed * 1.7, seed * 2.3)))
+        v.co = Vector((v.co.x * scale[0], v.co.y * scale[1], v.co.z * scale[2])) * (1.0 + rough * k)
+    o.data.materials.append(M(mat))
+    return o
+
+
+def box(loc, size, mat, rot_z=0.0, rot=None):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot or (0, 0, rot_z))
+    o = bpy.context.object
+    o.scale = size
+    o.data.materials.append(M(mat))
+    return o
+
+
+def cyl(loc, r, depth, mat, rot=(0, 0, 0), verts=16, cap=None):
+    """원기둥. cap 을 주면 양 끝 면만 그 재질로 칠한다 (통나무의 자른 단면)."""
+    bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=r, depth=depth, location=loc, rotation=rot)
+    o = bpy.context.object
+    o.data.materials.append(M(mat))
+    if cap:
+        o.data.materials.append(M(cap))
+        for p in o.data.polygons:
+            if abs(p.normal.z) > 0.9:
+                p.material_index = 1
+    return o
+
+
+def cut_away(objects, cutter):
+    """objects 에서 cutter 와 겹치는 부분을 파낸다."""
+    for o in objects:
+        mod = o.modifiers.new("cut", "BOOLEAN")
+        mod.operation = "DIFFERENCE"
+        mod.object = cutter
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.modifier_apply(modifier="cut")
+    cutter.hide_render = True
+
+
+def cut_underground(objects):
+    """땅(z=0) 아래로 내려간 부분을 잘라낸다."""
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, -5.0))
+    under = bpy.context.object
+    under.scale = (10, 10, 10)
+    cut_away(objects, under)
+
+
+def render(name, n=2, ortho=2.8284, look_z=None, sun=4.2, sky=0.22):
+    """n x n 칸의 아래 꼭짓점이 그림 맨 아래 가운데에 오도록 찍는다."""
+    scene = bpy.context.scene
+    bpy.ops.object.light_add(type="SUN", location=(0, 0, 5))       # 빛: 화면 왼쪽 위에서
+    s = bpy.context.object
+    s.data.energy = sun
+    s.data.angle = math.radians(1)
+    s.rotation_euler = Vector((0.45, 1.0, -1.15)).to_track_quat("-Z", "Y").to_euler()
+    world = bpy.data.worlds.new("w")
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.55, 0.62, 0.8, 1)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = sky
+    scene.world = world
+    cam_data = bpy.data.cameras.new("cam")
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = ortho
+    cam = bpy.data.objects.new("cam", cam_data)
+    scene.collection.objects.link(cam)
+    if look_z is None:
+        look_z = (32 - 8 * n) / (22.627 * (2.8284 / ortho) * math.cos(math.radians(30)))   # 크게 찍어도 꼭짓점은 제자리
+    look = Vector((0, 0, look_z))
+    cam.location = (look + Vector((1, -1, 0)).normalized() * 10 * math.cos(math.radians(30))
+                    + Vector((0, 0, 10 * math.sin(math.radians(30)))))
+    cam.rotation_euler = (look - cam.location).to_track_quat("-Z", "Y").to_euler()
+    scene.camera = cam
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 64
+    scene.cycles.use_denoising = False
+    scene.render.film_transparent = True
+    scene.render.resolution_x = 512
+    scene.render.resolution_y = 512
+    scene.render.resolution_percentage = 100
+    scene.view_settings.view_transform = "Standard"
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.filepath = os.path.join(OUT_DIR, name + "_render.png")
+    bpy.ops.render.render(write_still=True)
+
+
+# --- 소품 ---------------------------------------------------------------------
+
+def cave():
+    """동굴(2x2 칸): 각진 바윗덩이가 겹쳐 솟은 바위산에 굴을 파고 갱목과 등불을 넣는다.
+    다른 소품보다 크게 찍는다(ortho 1.9). build_sprites 가 테두리에 맞춰 잘라 쓴다."""
+    reset()
+    ang = math.radians(36)                       # 굴이 뚫린 방향: 화면 왼쪽 아래 면에서 카메라 쪽으로 돌린 쪽
+    d = Vector((math.sin(ang), -math.cos(ang), 0))
+    side = Vector((math.cos(ang), math.sin(ang), 0))
+    rocks = [
+        rock((0.0, 0.08, 0.40), (0.66, 0.62, 0.66), 1, rough=0.30),       # 몸통
+        rock((-0.10, 0.30, 0.78), (0.40, 0.38, 0.36), 2),                 # 뒤 봉우리
+        rock((0.38, 0.20, 0.46), (0.40, 0.38, 0.44), 3),                  # 오른쪽 어깨
+        rock((-0.52, 0.10, 0.30), (0.34, 0.32, 0.38), 4),                 # 왼쪽 어깨
+        rock((0.66, -0.16, 0.18), (0.22, 0.22, 0.26), 5),                 # 입구 오른쪽
+        rock((-0.30, -0.62, 0.13), (0.18, 0.18, 0.20), 6),                # 입구 왼쪽
+        rock((-0.30, 0.00, 0.80), (0.26, 0.24, 0.24), 9),                 # 왼쪽 위에 얹힌 덩이
+        rock((0.20, 0.40, 0.86), (0.24, 0.24, 0.22), 10),
+        rock((-0.62, -0.38, 0.08), (0.12, 0.12, 0.11), 7, sub=1),         # 굴러 나온 돌
+        rock((0.62, -0.50, 0.07), (0.11, 0.11, 0.10), 8, sub=1),
+    ]
+    # 굴: 둥근 천장의 통로를 바위에서 파낸다
+    bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=1.0, depth=1.6, location=(0, 0, 0))
+    tunnel = bpy.context.object
+    tunnel.scale = (0.32, 0.58, 1.0)
+    tunnel.rotation_euler = (math.radians(90), 0, 0)
+    bpy.ops.object.transform_apply(scale=True, rotation=True)
+    tunnel.rotation_euler = (0, 0, ang)          # 길이 방향을 d 에 맞춘다
+    tunnel.location = d * 0.62 + Vector((0, 0, 0.08))
+    bpy.ops.object.transform_apply(location=True, rotation=True)
+    cut_away(rocks, tunnel)
+    cut_underground(rocks)
+    at = d * -0.05                               # 굴 안쪽을 막는 어둠
+    box((at.x, at.y, 0.35), (0.7, 0.5, 0.7), "dark", rot_z=ang)
+    for dist, post in ((0.46, 0.07), (0.30, 0.06)):   # 갱목: 굵은 기둥 둘과 들보
+        c = d * dist
+        for sgn in (-1, 1):
+            p = c + side * sgn * 0.25
+            box((p.x, p.y, 0.27), (post, post, 0.54), "wood", rot_z=ang)
+        box((c.x, c.y, 0.56), (0.62, post, post), "wood", rot_z=ang)
+    p = d * 0.64 - side * 0.42                   # 입구 옆 등불
+    box((p.x, p.y, 0.36), (0.05, 0.05, 0.07), "lamp")
+    bpy.ops.object.light_add(type="POINT", location=(p.x + d.x * 0.08, p.y + d.y * 0.08, 0.36))
+    bpy.context.object.data.energy = 3.0
+    bpy.context.object.data.color = (1.0, 0.6, 0.25)
+    render("cave", ortho=1.9, look_z=0.40)
+
+
+def rubble():
+    """잔해 더미(1x1 칸): 무너진 콘크리트 덩이와 삐져나온 철근, 녹슨 철판."""
+    reset()
+    parts = [
+        box((-0.05, 0.05, 0.10), (0.62, 0.44, 0.16), "concrete", rot=(0.16, -0.10, 0.5)),   # 비스듬히 누운 큰 판
+        box((0.14, -0.12, 0.15), (0.34, 0.30, 0.14), "concrete", rot=(-0.35, 0.22, -0.4)),
+        rock((-0.24, -0.16, 0.08), (0.17, 0.15, 0.12), 3, mat="concrete"),
+        rock((0.26, 0.16, 0.07), (0.15, 0.14, 0.11), 5, mat="concrete"),
+        rock((0.02, -0.30, 0.05), (0.10, 0.10, 0.08), 7, sub=1, mat="concrete"),
+        rock((-0.34, 0.16, 0.05), (0.09, 0.09, 0.07), 9, sub=1, mat="concrete"),
+    ]
+    for o in parts[:2]:
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.transform_apply(scale=True, rotation=True, location=True)
+    cut_underground(parts)
+    box((0.20, 0.02, 0.21), (0.30, 0.22, 0.02), "rust", rot=(0.5, 0.3, 0.9))                # 구겨진 철판
+    for x, y, tilt, turn in ((-0.12, 0.10, 0.5, 0.3), (0.0, 0.18, 0.75, 2.2), (-0.2, 0.02, 0.3, 4.0)):
+        cyl((x, y, 0.26), 0.014, 0.34, "rust", rot=(tilt, 0, turn), verts=6)                 # 철근
+    render("rubble", n=1, ortho=2.15)        # 칸에 꽉 차게 조금 크게
+
+
+def woodpile():
+    """장작 패는 곳(2x2 칸): 말뚝 사이에 쌓은 통나무, 도끼 꽂힌 그루터기, 쪼갠 장작."""
+    reset()
+    r = 0.085
+    lying = math.radians(90)
+    for row in range(4):                                    # 통나무 더미: 길이 방향이 Y, 자른 단면이 화면 왼쪽 아래를 본다
+        for col in range(5 - row % 2):
+            x = -0.15 + (col - 2 + (row % 2) * 0.5) * r * 2.05
+            z = r + row * r * 1.78
+            cyl((x, 0.12 + ((row * 7 + col * 3) % 5 - 2) * 0.015, z), r, 0.92, "bark", rot=(lying, 0, 0), verts=10, cap="cut")
+    for x in (-0.64, 0.34):                                 # 받침 말뚝
+        for y in (-0.20, 0.44):
+            box((x, y, 0.36), (0.06, 0.06, 0.72), "wood")
+    cyl((0.62, -0.50, 0.12), 0.19, 0.24, "bark", cap="cut")                               # 그루터기
+    box((0.72, -0.44, 0.48), (0.04, 0.04, 0.56), "wood", rot=(0.45, 0.25, 0.3))           # 도끼 자루
+    box((0.62, -0.51, 0.29), (0.19, 0.04, 0.12), "steel", rot=(0.45, 0.25, 0.3))          # 도끼날
+    for x, y, turn in ((0.10, -0.78, 1.3), (0.90, -0.12, 0.9)):
+        cyl((x, y, 0.05), 0.05, 0.32, "cut", rot=(0, lying, turn), verts=5, cap="cut")     # 쪼갠 장작
+    render("woodpile", ortho=2.36)
+
+
+def stove(lit):
+    """난로(2x2 칸의 가운데): 다리 셋 달린 드럼통, 쇠살 문, 뒤쪽 굴뚝, 옆에 쌓은 장작."""
+    reset()
+    R, H0, H1 = 0.46, 0.16, 0.90
+    cyl((0, 0, (H0 + H1) / 2), R, H1 - H0, "iron", verts=24)
+    cyl((0, 0, H1 + 0.02), R + 0.03, 0.05, "iron", verts=24)                              # 뚜껑
+    cyl((0, 0, H1 + 0.06), R * 0.45, 0.04, "iron", verts=16)
+    for z in (H0 + 0.10, H1 - 0.12):                                                      # 띠
+        bpy.ops.mesh.primitive_torus_add(major_radius=R + 0.005, minor_radius=0.022, location=(0, 0, z))
+        bpy.context.object.data.materials.append(M("rust"))
+    for a in (20, 140, 260):                                                              # 다리
+        x, y = math.cos(math.radians(a)) * R * 0.82, math.sin(math.radians(a)) * R * 0.82
+        box((x, y, H0 / 2), (0.06, 0.06, H0 + 0.04), "iron")
+    fa = math.radians(-62)                                                                # 문이 난 쪽 (화면 왼쪽 아래)
+    f = Vector((math.cos(fa), math.sin(fa), 0))
+    turn = fa + math.pi / 2
+    box((f.x * R, f.y * R, 0.46), (0.44, 0.06, 0.40), "iron", rot_z=turn)                 # 문틀
+    box((f.x * (R + 0.02), f.y * (R + 0.02), 0.46), (0.36, 0.05, 0.32), "fire" if lit else "dark", rot_z=turn)
+    for k in (-1, 0, 1):                                                                  # 쇠살
+        s = Vector((-f.y, f.x, 0)) * k * 0.105
+        box((f.x * (R + 0.05) + s.x, f.y * (R + 0.05) + s.y, 0.46), (0.03, 0.03, 0.32), "dark", rot_z=turn)
+    if lit:
+        bpy.ops.object.light_add(type="POINT", location=(f.x * (R + 0.25), f.y * (R + 0.25), 0.4))
+        bpy.context.object.data.energy = 2.5
+        bpy.context.object.data.color = (1.0, 0.5, 0.15)
+    cx, cy = 0.16, 0.22                                                                   # 굴뚝 (뒤 오른쪽)
+    cyl((cx, cy, H1 + 0.62), 0.09, 1.24, "iron", verts=12)
+    cyl((cx, cy, H1 + 1.26), 0.12, 0.07, "iron", verts=12)
+    cyl((cx, cy, H1 + 0.55), 0.10, 0.04, "rust", verts=12)
+    lying = math.radians(90)
+    for y, z in ((-0.30, 0.06), (-0.18, 0.06), (-0.24, 0.165)):                           # 옆에 쌓은 장작
+        cyl((0.82, y, z), 0.07, 0.50, "bark", rot=(0, lying, 0.25), verts=8, cap="cut")
+    render("stove_on" if lit else "stove_off")
+    # 굴뚝 끝이 줄인 그림에서 아래 꼭짓점 기준 어디인지 (게임에서 연기가 나오는 자리)
+    print("CHIMNEY", round((cx + cy) * 16), round(-16 + (cx - cy) * 8 - (H1 + 1.29) * 19.6))
+
+
+cave()
+rubble()
+woodpile()
+stove(True)
+stove(False)
