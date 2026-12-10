@@ -48,6 +48,8 @@ const WORK_FPS := 6.0
 const WORK_SLOTS := 7  # 작업 4장 뒤에 숨 고르는 3칸
 const WORK_HIT_FRAME := 1
 const WALK_SPEED := 22.0      # 나무꾼·광부가 다음 일감으로 걸어가는 빠르기 (px/초)
+const NURSERY_SPOTS: Array[Vector2] = [Vector2(-13, -15), Vector2(13, -15), Vector2(0, -8)]   # 식림지에서 나무가 서는 자리 (건물 아래 꼭짓점에서)
+const NURSERY_TREE_SCALE := 0.55
 const HAUL_SPEED := 15.0      # 짐 나르는 사람이 걷는 빠르기 (px/초)
 const WATER_SEARCH := 18      # 난로에서 이만큼 떨어진 칸까지 물가를 찾는다
 ## 임펙트(pixelfx): 장 수, 한 장 크기, 기준점
@@ -872,11 +874,23 @@ func _draw_building(id: int) -> void:
 		if wild > 0.0:
 			mod *= _wild_color(wild * 0.35)   # 길잡이가 되는 것들이라 둘레 숲보다 덜 어둡게
 	var jolt := Vector2.ZERO
-	if _hit_time.has(id):   # 방금 도끼·곡괭이에 맞았다: 잠깐 떨린다
+	if _hit_time.has(id) and type != "nursery":   # 방금 도끼·곡괭이에 맞았다: 잠깐 떨린다
 		var dt := _time - float(_hit_time[id])
 		if dt < HIT_SHAKE:
 			jolt.x = roundf(sin(dt * 75.0) * 1.6 * (1.0 - dt / HIT_SHAKE))
 	_main.draw_texture(_building_tex(b), r.position + jolt, mod)
+	if type == "nursery":
+		# 다 자란 나무: 밭 위에 어린 나무를 그루 수만큼 세운다. 맨 나중 것이 도끼에 맞으면 떨린다.
+		var young := _tex("tree")
+		var size := Vector2(young.get_size()) * NURSERY_TREE_SCALE
+		for i in mini(GameState.nursery_trees, NURSERY_SPOTS.size()):
+			var foot: Vector2 = _building_base(b) + NURSERY_SPOTS[i]
+			var shake := Vector2.ZERO
+			if i == GameState.nursery_trees - 1 and _hit_time.has(id):
+				var dt := _time - float(_hit_time[id])
+				if dt < HIT_SHAKE:
+					shake.x = roundf(sin(dt * 75.0) * 1.6 * (1.0 - dt / HIT_SHAKE))
+			_main.draw_texture_rect(young, Rect2((foot + shake - Vector2(size.x * 0.5, size.y - 4.0)).round(), size), false, mod)
 	if type == "tree" and _work_on.has(id):
 		# 도끼 자국: 베어 갈수록 밑동 옆구리에 밝은 속살이 깊게 파인다
 		var w: Dictionary = _work_on[id]
@@ -1169,6 +1183,8 @@ func _gather_point(id: int) -> Vector2:
 	var b: Dictionary = GameState.buildings[id]
 	if b["type"] == "cave":
 		return _building_base(b) - Vector2(0, 2)  # 굴 입구 앞
+	if b["type"] == "nursery":
+		return _building_base(b) + NURSERY_SPOTS[clampi(GameState.nursery_trees - 1, 0, NURSERY_SPOTS.size() - 1)]   # 맨 나중에 자란 나무
 	return _building_base(b) - Vector2(0, Defs.building_size(b["type"]) * HALF_H)
 
 

@@ -455,6 +455,17 @@ const BUILDINGS := {
 		"consume": {"food": 0.02, "water": 0.02},
 		"meal": true,
 	},
+	"nursery": {
+		"name": "식림지",
+		"desc": "묘목을 심어 나무로 기른다. 마을 땅에 벨 나무가 없으면 나무꾼이 여기서 제 속도로 벤다. 물을 조금 쓴다. 나무가 셋 자라 있으면 쉰다.",
+		"buildable": true,
+		"size": 2,
+		"cost": {"scrap": 20, "wood": 15},
+		"growth": 1.6,
+		"slots": 1,
+		"consume": {"water": 0.01},
+		"grows_trees": true,
+	},
 	"scrapyard": {
 		"name": "고철 작업장",
 		"desc": "폐허에서 쓸 만한 고철을 골라낸다.",
@@ -578,12 +589,12 @@ const BUILDINGS := {
 ## 건축 메뉴의 종류별 탭과 그 안의 건물 순서
 const BUILD_CATEGORIES: Array[Dictionary] = [
 	{"id": "living", "name": "주거", "types": ["shelter"]},
-	{"id": "production", "name": "생산", "types": ["garden", "fishing_spot", "water_collector", "scrapyard", "woodpile", "herb_garden", "kitchen"]},
+	{"id": "production", "name": "생산", "types": ["garden", "fishing_spot", "water_collector", "scrapyard", "woodpile", "herb_garden", "kitchen", "nursery"]},
 	{"id": "decor", "name": "꾸미기", "types": ["path", "lamp", "crate"]},
 ]
 
 ## 자동 배치 순서. 한 바퀴에 한 명씩 돌아가며 채운다.
-const JOB_PRIORITY: Array[String] = ["water_collector", "garden", "fishing_spot", "woodpile", "herb_garden", "kitchen", "scrapyard"]
+const JOB_PRIORITY: Array[String] = ["water_collector", "garden", "fishing_spot", "woodpile", "herb_garden", "nursery", "kitchen", "scrapyard"]
 
 # --- 원정 ---------------------------------------------------------------------
 
@@ -654,6 +665,8 @@ const GEAR_ORDER: Array[String] = ["backpack", "boots", "tools", "medicine"]
 const MEAL_DAYS := 2.0      # 식량과 물이 이만큼(며칠치) 넘게 있어야 밥을 짓는다
 const MEAL_RECOVER := 1.5   # 밥을 먹는 동안 건강 회복 배수
 const MEAL_WORK := 0.1      # 밥을 먹는 동안 일 능률 덧셈
+const NURSERY_SECONDS := 60.0   # 일꾼 한 명이 나무 한 그루를 길러 내는 시간 (나무꾼 한 명이 베는 시간과 같다)
+const NURSERY_STOCK := 3        # 다 자란 나무를 이만큼까지 세워 둔다
 const HERB_SECONDS := 2160.0
 const HERB_STOCK := 3
 ## 약 하나가 올려 주는 건강

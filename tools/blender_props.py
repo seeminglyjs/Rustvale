@@ -456,6 +456,30 @@ def herb_garden():
     render("herb_garden", ortho=2.36)
 
 
+def nursery():
+    """식림지(2x2 칸): 통나무를 두른 밭에 묘목이 줄지어 자라고 버팀대가 서 있다. 한쪽에 물뿌리개와 삽.
+    다 자란 나무는 게임에서 이 위에 따로 세운다."""
+    reset()
+    for a, b in (((-0.85, 0), (0.09, 1.78)), ((0.85, 0), (0.09, 1.78)), ((0, -0.85), (1.78, 0.09)), ((0, 0.85), (1.78, 0.09))):
+        box((a[0], a[1], 0.08), (b[0], b[1], 0.16), "bark")              # 통나무 테두리
+    box((0, 0, 0.06), (1.62, 1.62, 0.12), "soil")                       # 흙
+    for row in range(4):
+        y = 0.60 - row * 0.40
+        box((0, y, 0.135), (1.50, 0.20, 0.03), "soil")                  # 두둑
+        for col in range(5):
+            x = -0.60 + col * 0.30 + ((row + col) % 2) * 0.05
+            tall = 0.14 + ((row * 3 + col * 5) % 4) * 0.05              # 키가 제각각인 묘목
+            cyl((x, y, 0.15 + tall / 2), 0.016, tall, "bark", verts=5)
+            rock((x, y, 0.17 + tall), (0.07, 0.07, 0.06 + tall * 0.25), row * 10 + col, sub=2, rough=0.35, mat="herb")
+            if (row + col) % 3 == 0:                                    # 버팀대
+                box((x + 0.06, y, 0.15 + tall * 0.6), (0.02, 0.02, tall * 1.3), "cut")
+    cyl((0.70, -0.70, 0.24), 0.10, 0.20, "steel", verts=9, cap="water")  # 물뿌리개
+    box((0.82, -0.62, 0.28), (0.16, 0.03, 0.03), "steel", rot=(0.0, -0.5, 0.6))
+    box((-0.74, -0.70, 0.38), (0.03, 0.03, 0.62), "wood", rot=(0.22, 0.0, 0.0))   # 삽
+    box((-0.74, -0.78, 0.10), (0.12, 0.03, 0.16), "steel", rot=(0.22, 0.0, 0.0))
+    render("nursery", ortho=2.36)
+
+
 def kitchen():
     """공동 부엌(2x2 칸): 돌 화덕 위 삼발이에 건 무쇠솥, 그릇을 올린 긴 상, 장작더미, 물통."""
     reset()
@@ -504,7 +528,7 @@ def fishing_spot():
     render("fishing_spot", ortho=2.36)
 
 
-JOBS = {"cave": cave, "fishing_spot": fishing_spot, "kitchen": kitchen, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
+JOBS = {"cave": cave, "fishing_spot": fishing_spot, "kitchen": kitchen, "nursery": nursery, "cave_deep": lambda: cave(2, veins=True), "herb_garden": herb_garden, "bridge_broken": lambda: bridge(False), "bridge_fixed": lambda: bridge(True), "cave_1": lambda: cave(1), "rock_0": lambda: boulder(0), "rock_1": lambda: boulder(1), "rock_2": lambda: boulder(2), "woodpile": woodpile, "stove_on": lambda: stove(True), "stove_off": lambda: stove(False),
         "carry_log": lambda: carried("log"), "carry_ore": lambda: carried("ore"), "carry_bucket": lambda: carried("bucket")}
 only = sys.argv[sys.argv.index("--") + 2:]          # 이름을 주면 그것만 다시 찍는다
 for job in (only or JOBS):

@@ -65,6 +65,8 @@ var reports: Array[Dictionary] = []
 var gear: Dictionary = {}
 ## 약초밭에서 다음 약 하나까지 쌓인 일(초)
 var herb_progress: float = 0.0
+var nursery_progress: float = 0.0   # 식림지에서 다음 나무가 자란 정도 (초)
+var nursery_trees: int = 0          # 식림지에 다 자라 서 있는 나무
 ## 가진 희귀 광물: id → 개수 (Defs.MINERALS)
 var minerals: Dictionary = {}
 ## 광물로 한 개량: id → 단계 (Defs.UPGRADES)
@@ -133,6 +135,8 @@ func new_game() -> void:
 			_add_building("cave", 1, spot)
 	_ensure_bridge()
 	herb_progress = 0.0
+	nursery_progress = 0.0
+	nursery_trees = 0
 	expeditions.clear()
 	reports.clear()
 	gear = {}
@@ -433,7 +437,10 @@ func _gather_target(type: String) -> int:
 		var cave := _nearest_of("cave", true)
 		if cave >= 0:
 			return cave
-	return _nearest_of(type)
+	var found := _nearest_of(type)
+	if type == "tree" and found < 0 and (nursery_trees > 0 or nursery_power() > 0.0):
+		return _nearest_of("nursery")   # 땅에 벨 나무가 없으면 식림지에서 기른 나무를 벤다 (자라는 중이면 곁에서 기다린다)
+	return found
 
 
 func _cave_scrap() -> int:
@@ -509,10 +516,18 @@ func _tick_roles(seconds: float) -> void:
 			var target := _gather_target(type)
 			var in_cave: bool = target >= 0 and buildings[target]["type"] == "cave"
 			var cost := need if target >= 0 else need / Defs.EDGE_SPEED
+			if target >= 0 and buildings[target]["type"] == "nursery" and nursery_trees <= 0:
+				s["progress"] = 0.0   # 다음 나무가 자랄 때까지 기다린다 (자란 뒤에 베기 시작한다)
+				break
 			if float(s["progress"]) < cost:
 				break
 			s["progress"] = float(s["progress"]) - cost
-			if target >= 0 and not in_cave:
+			if target >= 0 and buildings[target]["type"] == "nursery":
+				nursery_trees = maxi(nursery_trees - 1, 0)
+				removed = true
+				if nursery_trees == Defs.NURSERY_STOCK - 1:
+					assign_jobs()   # 자리가 났으니 다시 기른다
+			elif target >= 0 and not in_cave:
 				buildings.erase(target)
 				_rebuild_occupied()
 				removed = true
@@ -854,6 +869,8 @@ func _stocked(id: int) -> bool:
 		return gear_count(def["makes_gear"]) >= Defs.HERB_STOCK or float(res.get("water", 0.0)) <= 0.0
 	if def.get("meal", false):
 		return minf(stock_days("food"), stock_days("water")) < Defs.MEAL_DAYS   # 남을 때만 밥을 짓는다
+	if def.get("grows_trees", false):
+		return nursery_trees >= Defs.NURSERY_STOCK or float(res.get("water", 0.0)) <= 0.0
 	var days := _stock_days(id)
 	return days < INF and days >= (STOCK_DAYS_MADE if not def.get("consume", {}).is_empty() and def["produce"].has("fuel") else STOCK_DAYS)
 
@@ -870,6 +887,8 @@ func _stock_days(id: int) -> float:
 		return float(gear_count(Defs.BUILDINGS[buildings[id]["type"]]["makes_gear"]))   # 약 하나를 하루치로 친다
 	if Defs.BUILDINGS[buildings[id]["type"]].get("meal", false):
 		return Defs.MEAL_DAYS   # 먹고 마실 것이 이틀치를 넘으면 그다음은 밥 짓기
+	if Defs.BUILDINGS[buildings[id]["type"]].get("grows_trees", false):
+		return 1.0 + nursery_trees   # 먹고 마실 것이 하루치를 넘으면 나무를 기른다
 	var days := INF
 	for k: String in Defs.BUILDINGS[buildings[id]["type"]].get("produce", {}):
 		days = minf(days, stock_days(k))
@@ -970,6 +989,49 @@ func _able_count() -> int:
 
 
 ## 약초밭에서 일하는 사람 수만큼 일이 쌓여 약이 된다.
+## 식림지에서 벨 때 나무꾼이 내는 속도의 몫: 기르는 것보다 빨리 베면 나무가 자라는 만큼만 벤다.
+## (그래도 숲 가장자리에서 베는 것보다 느려지지는 않는다.) 땅의 나무를 벨 때는 1.
+func _nursery_share() -> float:
+	var id := int(gather_targets.get("tree", -1))
+	if not buildings.has(id) or buildings[id]["type"] != "nursery" or nursery_trees > 1:
+		return 1.0
+	var demand := 0.0
+	for s in survivors:
+		if not s["away"] and not is_sick(s) and acting_role(s) == "lumberjack":
+			demand += health_work(s) * _haul * efficiency * _gather_speed("lumberjack") / Defs.CHOP_SECONDS
+	if demand <= 0.0:
+		return 1.0
+	return clampf(nursery_power() / Defs.NURSERY_SECONDS / demand, Defs.EDGE_SPEED, 1.0)
+
+
+## 지금 식림지에서 나무를 기르는 빠르기 (일꾼 한 명이 제 능률로 일하면 1)
+func nursery_power() -> float:
+	if nursery_trees >= Defs.NURSERY_STOCK or float(res.get("water", 0.0)) <= 0.0:
+		return 0.0
+	var power := 0.0
+	for s in survivors:
+		if s["away"] or is_sick(s) or not buildings.has(s["job"]):
+			continue
+		if Defs.BUILDINGS[buildings[s["job"]]["type"]].get("grows_trees", false):
+			power += health_work(s) * efficiency
+	return power
+
+
+func _tick_nursery(seconds: float) -> void:
+	var power := nursery_power()
+	if power <= 0.0:
+		return
+	nursery_progress += power * seconds
+	while nursery_progress >= Defs.NURSERY_SECONDS:
+		nursery_progress -= Defs.NURSERY_SECONDS
+		nursery_trees += 1
+		_update_rates()
+		if nursery_trees >= Defs.NURSERY_STOCK:
+			nursery_progress = 0.0
+			assign_jobs()
+			break
+
+
 func _tick_herbs(seconds: float) -> void:
 	var power := herb_power()
 	if power <= 0.0:
@@ -1105,6 +1167,7 @@ func simulate(seconds: float) -> void:
 
 	_tick_health(seconds)
 	_tick_herbs(seconds)
+	_tick_nursery(seconds)
 	_tick_roles(seconds)
 	_tick_expeditions(seconds)
 
@@ -1167,14 +1230,14 @@ func _update_rates() -> void:
 		r["water"] += _fetch_rate() * idle_power * efficiency * (1.0 + upgrade_bonus("pipes"))
 
 	# 나무꾼과 광부
-	gather_targets = {"tree": _nearest_of("tree"), "rock": _gather_target("rock")}
+	gather_targets = {"tree": _gather_target("tree"), "rock": _gather_target("rock")}
 	for s in survivors:
 		if s["away"]:
 			continue
 		var level := role_level(s)
 		match acting_role(s):
 			"lumberjack":
-				var speed := health_work(s) * _haul * efficiency * _gather_speed("lumberjack") * (1.0 if gather_targets["tree"] >= 0 else Defs.EDGE_SPEED)
+				var speed := health_work(s) * _haul * efficiency * _gather_speed("lumberjack") * (_nursery_share() if gather_targets["tree"] >= 0 else Defs.EDGE_SPEED)
 				r["wood"] += (Defs.WOOD_PER_TREE + Defs.WOOD_PER_LEVEL * (level - 1)) / Defs.CHOP_SECONDS * speed
 			"miner":
 				var speed := health_work(s) * _haul * efficiency * _gather_speed("miner") * (1.0 if gather_targets["rock"] >= 0 else Defs.EDGE_SPEED)
@@ -1377,6 +1440,8 @@ func save_game() -> void:
 		"reports": reports,
 		"gear": gear,
 		"herb_progress": herb_progress,
+		"nursery_progress": nursery_progress,
+		"nursery_trees": nursery_trees,
 		"minerals": minerals,
 		"upgrades": upgrades,
 	}
@@ -1463,6 +1528,8 @@ func load_game() -> bool:
 		if Defs.UPGRADES.has(id):
 			upgrades[id] = clampi(int(data["upgrades"][id]), 0, int(Defs.UPGRADES[id]["max"]))
 	herb_progress = float(data.get("herb_progress", 0.0))
+	nursery_progress = float(data.get("nursery_progress", 0.0))
+	nursery_trees = clampi(int(data.get("nursery_trees", 0)), 0, Defs.NURSERY_STOCK) if _nearest_of("nursery") >= 0 else 0
 	gear = {}
 	for id: String in data.get("gear", {}):
 		if Defs.GEAR.has(id):
